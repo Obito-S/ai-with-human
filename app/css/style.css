@@ -88,6 +88,25 @@ html, body {
   background: rgba(217, 102, 67, 0.95);
   color: #fff;
 }
+.npc-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(28, 22, 16, 0.52);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: #fef3c7;
+  white-space: nowrap;
+}
+.npc-bubble {
+  background: rgba(254, 249, 231, 0.92);
+  color: #292524;
+  font-size: 12px;
+  border: 1px solid rgba(217, 119, 6, 0.45);
+}
 
 /* Minimal Top Bar */
 #topbar {

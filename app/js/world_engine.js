@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { BLOCK_DEFS, HOTBAR_BLOCKS, createBlockMaterials } from './textures.js';
+import { LivingWorld } from './life.js';
 
 export { BLOCK_DEFS, HOTBAR_BLOCKS };
 
@@ -139,6 +140,7 @@ export class WorldEngine {
     this._buildAvatars();
     this._buildTargetWireframe();
     this._buildOverlays();
+    this.living = new LivingWorld(this);
     this.applyTimeOfDay(this.timeOfDay);
     this._bindEvents();
   }
@@ -1158,6 +1160,7 @@ export class WorldEngine {
 
     this._updateHuman(dt);
     this._updateAI(dt);
+    if (this.living) this.living.update(dt, this.elapsed);
     this._updateChunks(false); // Seamless infinite chunk streaming around player!
     this._updateClouds(dt);
     this._updateParticles(dt);
@@ -1400,5 +1403,6 @@ export class WorldEngine {
       const hp = this._project(new THREE.Vector3(this.human.pos.x, this.human.pos.y + 2.35, this.human.pos.z));
       if (hp) this.human.bubbleEl.style.transform = `translate(${hp.x}px, ${hp.y}px) translate(-50%, -100%)`;
     }
+    if (this.living) this.living.projectOverlays();
   }
 }
