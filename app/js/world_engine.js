@@ -46,7 +46,7 @@ export class WorldEngine {
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.Fog(0xbfe0fa, 42, 128);
 
-    this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 280);
+    this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.05, 280);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -1407,12 +1407,22 @@ export class WorldEngine {
 
   _canWalkTo(x, z, footY) {
     if (x < WORLD_MIN + 1 || x > WORLD_MAX - 1 || z < WORLD_MIN + 1 || z > WORLD_MAX - 1) return false;
-    // Allow stepping up at most 1 block automatically; block solid chest/head walls.
-    const chestBlocked = this.isSolidAt(x, Math.floor(footY + 1.15), z);
-    const headBlocked = this.isSolidAt(x, Math.floor(footY + 1.75), z);
-    if (chestBlocked || headBlocked) return false;
-    const stepUp = this.isSolidAt(x, Math.floor(footY + 0.35), z);
-    if (stepUp && this.isSolidAt(x, Math.floor(footY + 1.35), z)) return false;
+    // Check 4-corner player AABB radius so camera/eyes stay >= 0.30 blocks away from solid walls (zero hollow clipping!).
+    const r = 0.30;
+    const chestY = Math.round(footY + 1.0);
+    const headY = Math.round(footY + 1.6);
+    const footBlockY = Math.round(footY + 0.25);
+    const stepHeadY = Math.round(footY + 1.25);
+    const corners = [
+      [x - r, z - r],
+      [x + r, z - r],
+      [x - r, z + r],
+      [x + r, z + r],
+    ];
+    for (const [cx, cz] of corners) {
+      if (this.isSolidAt(cx, chestY, cz) || this.isSolidAt(cx, headY, cz)) return false;
+      if (this.isSolidAt(cx, footBlockY, cz) && this.isSolidAt(cx, stepHeadY, cz)) return false;
+    }
     return true;
   }
 
@@ -1681,10 +1691,25 @@ export class WorldEngine {
       this.human.yaw = this.camYaw + Math.PI;
     } else {
       const pivot = new THREE.Vector3(this.human.pos.x, this.human.pos.y + 1.85, this.human.pos.z);
-      const cx = pivot.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * this.camDist;
-      const cy = pivot.y + Math.sin(this.camPitch) * this.camDist;
-      const cz = pivot.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * this.camDist;
-      this.camera.position.set(cx, Math.max(2.6, cy), cz);
+      const dirX = Math.sin(this.camYaw) * Math.cos(this.camPitch);
+      const dirY = Math.sin(this.camPitch);
+      const dirZ = Math.cos(this.camYaw) * Math.cos(this.camPitch);
+      // March ray from player to camera; pull in before any solid block to prevent 3rd-person wall clipping!
+      let dist = this.camDist;
+      for (let d = 0.6; d <= this.camDist; d += 0.28) {
+        const tx = pivot.x + dirX * d;
+        const ty = pivot.y + dirY * d;
+        const tz = pivot.z + dirZ * d;
+        if (this.isSolidAt(tx, Math.round(ty), tz)) {
+          dist = Math.max(0.85, d - 0.38);
+          break;
+        }
+      }
+      this.camera.position.set(
+        pivot.x + dirX * dist,
+        Math.max(1.8, pivot.y + dirY * dist),
+        pivot.z + dirZ * dist
+      );
       this.camera.lookAt(pivot);
     }
   }
