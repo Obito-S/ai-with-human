@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI with Human</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/three.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="world-canvas"></canvas>
+  <div id="world-overlay"></div>
+  <div id="crosshair" class="hidden">+</div>
+
+  <!-- Minimal Top Bar -->
+  <header id="topbar">
+    <div class="hud-pill hud-info">
+      <span class="brand-dot" id="sse-dot" title="实时连接状态"></span>
+      <span class="brand-name">AI with Human</span>
+      <span class="hud-sep">·</span>
+      <span id="hud-clock">10:24</span>
+      <span class="hud-sep">·</span>
+      <span id="hud-coords">3, 3, 4</span>
+    </div>
+
+    <div class="hud-pill hud-actions">
+      <button class="tool-btn" id="btn-toggle-code" title="查看/注入 AI 实时大脑代码">⌘ 大脑代码</button>
+      <button class="tool-btn" id="btn-camera" title="切换视角 (V)">📷 第三人称</button>
+      <button class="tool-btn icon-only" id="btn-sound" title="音效开关">🔊</button>
+      <button class="tool-btn icon-only" id="btn-save" title="保存世界">💾</button>
+      <button class="tool-btn icon-only" id="btn-settings" title="设置与桥接">⚙️</button>
+    </div>
+  </header>
+
+  <!-- Collapsible Left Drawer: Live Self-Code Brain (Closed by Default) -->
+  <aside id="code-panel" class="side-panel collapsed">
+    <div class="panel-header">
+      <div class="panel-title-wrap">
+        <span class="status-badge" id="code-status-badge">READY</span>
+        <strong>Live Brain · 实时代码</strong>
+      </div>
+      <div class="panel-header-actions">
+        <button class="mini-btn" id="btn-code-pause" title="暂停/继续">⏸</button>
+        <button class="mini-btn" id="btn-code-hide" title="收起">✕</button>
+      </div>
+    </div>
+
+    <div class="panel-tabs">
+      <button class="tab-btn active" data-ctab="editor">编辑器</button>
+      <button class="tab-btn" data-ctab="examples">行为片段</button>
+      <button class="tab-btn" data-ctab="modules">模块</button>
+      <button class="tab-btn" data-ctab="snapshots">回滚</button>
+    </div>
+
+    <div class="tab-pane active" id="ctab-editor">
+      <div class="editor-toolbar">
+        <button class="primary-btn" id="btn-run-code">▶ 注入并热重载</button>
+        <button class="ghost-btn" id="btn-save-module">存模块</button>
+        <label class="toggle-chip" title="收到外部或 LLM 代码时自动执行">
+          <input type="checkbox" id="chk-auto-run" checked />
+          自动执行
+        </label>
+      </div>
+      <div id="pending-code-bar" class="pending-bar hidden">
+        <span>收到待批准代码</span>
+        <button class="primary-btn small" id="btn-approve-pending">运行</button>
+        <button class="ghost-btn small" id="btn-dismiss-pending">忽略</button>
+      </div>
+      <textarea id="code-editor" spellcheck="false" placeholder="// 编辑 Nova 的行为逻辑 (Ctrl+Enter 热重载)..."></textarea>
+      <div class="console-header">
+        <span>日志</span>
+        <button class="mini-btn" id="btn-clear-log">清空</button>
+      </div>
+      <div id="code-console"></div>
+    </div>
+
+    <div class="tab-pane" id="ctab-examples">
+      <div id="examples-list" class="card-list"></div>
+    </div>
+
+    <div class="tab-pane" id="ctab-modules">
+      <div class="module-hint">文件保存在 <code>world_live/modules/</code>，改完自动热重载。</div>
+      <div id="modules-list" class="card-list"></div>
+    </div>
+
+    <div class="tab-pane" id="ctab-snapshots">
+      <div class="editor-toolbar">
+        <button class="ghost-btn" id="btn-create-snapshot">📸 创建快照</button>
+        <button class="ghost-btn" id="btn-refresh-snapshots">刷新</button>
+      </div>
+      <div id="snapshots-list" class="card-list"></div>
+    </div>
+  </aside>
+
+  <!-- Compact Bottom-Left Open-World Chat Box (Minecraft-style, natural conversation) -->
+  <section id="chat-dock">
+    <div id="chat-messages"></div>
+    <form id="chat-form">
+      <input id="chat-input" type="text" autocomplete="off" placeholder="按 T 或 Enter 和 Nova 聊天..." />
+      <button type="submit" id="btn-send">发送</button>
+    </form>
+  </section>
+
+  <!-- Authentic 9-Slot Voxel Hotbar -->
+  <div id="hotbar-wrap">
+    <div id="hotbar"></div>
+    <div id="hotbar-hint">WASD 移动 · Space 跳 · 拖拽转视角 · 左键拆 / 右键放 · 1-9 切方块 · V 换视角</div>
+  </div>
+
+  <div id="toast-stack"></div>
+
+  <!-- Settings & Bridge Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>⚙️ 设置与实时桥接</h3>
+        <button class="mini-btn" id="settings-close">✕</button>
+      </div>
+
+      <div class="panel-tabs">
+        <button class="tab-btn active" data-stab="llm">内置 AI 模型</button>
+        <button class="tab-btn" data-stab="bridge">外部代码桥接</button>
+        <button class="tab-btn" data-stab="world">世界设置</button>
+      </div>
+
+      <div class="tab-pane active" id="stab-llm">
+        <label class="field">
+          <span>供应商预设</span>
+          <select id="set-provider"></select>
+        </label>
+        <label class="field">
+          <span>API Base URL</span>
+          <input type="text" id="set-base-url" placeholder="https://api.deepseek.com/v1" />
+        </label>
+        <label class="field">
+          <span>API Key <em id="key-status-note"></em></span>
+          <input type="password" id="set-api-key" placeholder="留空保持不变（本地 Ollama 免填）" />
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>Model</span>
+            <input type="text" id="set-model" placeholder="deepseek-chat" />
+          </label>
+          <label class="field">
+            <span>Temperature</span>
+            <input type="number" id="set-temp" min="0" max="1.4" step="0.05" value="0.7" />
+          </label>
+        </div>
+        <p class="field-note">密钥仅保存在本机 <code>data/config.json</code>（已 gitignore），不会泄露到开源仓库。</p>
+      </div>
+
+      <div class="tab-pane" id="stab-bridge">
+        <p class="field-note">
+          免 API Key，任意编码助手（Antigravity / Codex / Claude / DeepSeek Harness）都能直接通过本机桥接走进这个开放世界陪你聊天、一起盖房子：
+        </p>
+        <div class="info-box">
+          <div><strong>桥接地址：</strong><code id="bridge-url-text">http://127.0.0.1:43210</code></div>
+          <div><strong>注入接口：</strong><code>POST /api/bridge/code</code></div>
+          <div><strong>说话接口：</strong><code>POST /api/bridge/say</code></div>
+          <div><strong>状态读取：</strong><code>GET /api/bridge/state</code></div>
+          <div><strong>热重载文件：</strong><code id="bridge-brain-file">world_live/ai_brain.js</code></div>
+        </div>
+        <label class="check-row">
+          <input type="checkbox" id="set-bridge-token" />
+          <span>开启 <code>X-Bridge-Token</code> 鉴权（见 <code>data/bridge_token.txt</code>）</span>
+        </label>
+        <button class="primary-btn" id="btn-copy-agent-prompt">📋 复制「邀请 AI 进世界」提示词</button>
+      </div>
+
+      <div class="tab-pane" id="stab-world">
+        <div class="field-row">
+          <label class="field">
+            <span>AI 伙伴名称</span>
+            <input type="text" id="set-ai-name" value="Nova" />
+          </label>
+          <label class="field">
+            <span>你的昵称</span>
+            <input type="text" id="set-human-name" value="Player" />
+          </label>
+        </div>
+        <label class="field">
+          <span>当前时间（0–24h）</span>
+          <input type="range" id="set-time-slider" min="0" max="24" step="0.2" value="10.4" />
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="set-auto-cycle" checked />
+          <span>昼夜自然流逝</span>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="set-sound" checked />
+          <span>轻柔方块与提示音效</span>
+        </label>
+      </div>
+
+      <div class="modal-foot">
+        <button class="ghost-btn" id="btn-clear-chat">清空聊天</button>
+        <button class="ghost-btn" id="settings-cancel">取消</button>
+        <button class="primary-btn" id="settings-save">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

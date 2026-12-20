@@ -1,0 +1,12 @@
+# Local user state, saves, API keys, logs
+data/
+logs/
+__pycache__/
+*.py[cod]
+*.log
+.env
+.venv/
+venv/
+node_modules/
+.DS_Store
+Thumbs.db

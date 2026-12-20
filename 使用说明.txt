@@ -1,0 +1,23 @@
+AI with Human v1.0.0 使用说明
+==============================
+
+这是一个类似《我的世界》的持续开放体素世界，AI 伙伴（Nova）和你同住在一个村庄里。
+
+1. 启动
+   - 双击总目录「启动AIWithHuman」快捷方式，或双击本文件夹内「启动AIWithHuman.vbs」。
+
+2. 操作
+   - 移动：WASD / 方向键；Shift 冲刺；Space 跳跃
+   - 视角：按住鼠标拖拽转动视角；V 键切换第三人称 / 第一人称（带准星）
+   - 拆放方块：左键拆方块，右键放方块，数字键 1–9 切换快捷栏方块
+   - 聊天：按 T 或 Enter 聚焦左下角聊天框，像真人一样自然和 Nova 聊天；Esc 回到移动
+   - 保存：点右上角 💾 保存世界改动（自动只保存增量方块，体积很小）
+
+3. 让 AI 真正活在世界里（两种方式）
+   (1) 内置大模型：右上角 ⚙️ -> 内置 AI 模型，填 DeepSeek / OpenAI Key，或切换本地 Ollama / ykai。
+   (2) 外部编码助手实时桥接（免 API Key）：右上角 ⚙️ -> 外部代码桥接，复制提示词发给任意 AI；
+       或直接编辑 world_live/ai_brain.js 保存即可热重载 Nova 的实时行为！
+       命令行工具示例：
+         python scripts/ai_bridge.py state
+         python scripts/ai_bridge.py say "走，去桥上看看？"
+         python scripts/ai_bridge.py code --file examples/build_lantern_post.js --force
