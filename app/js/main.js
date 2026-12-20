@@ -42,6 +42,13 @@ ui = new UIController({
     const next = engine.cameraMode === 'thirdperson' ? 'firstperson' : 'thirdperson';
     engine.setCameraMode(next);
     ui.setCameraModeUI(next);
+    ui.setPointerLockUI(next === 'firstperson', engine.pointerLocked);
+  },
+  onOpenChat: () => {
+    engine.exitPointerLock();
+  },
+  onCloseChat: () => {
+    if (engine.cameraMode === 'firstperson') engine.requestPointerLock();
   },
   onToggleSound: () => {
     sound.enabled = !sound.enabled;
@@ -161,7 +168,13 @@ engine = new WorldEngine({
   overlayEl: document.getElementById('world-overlay'),
   sound,
   onEvent: (type, payload) => {
-    if (type === 'camera_mode') ui.setCameraModeUI(payload);
+    if (type === 'camera_mode') {
+      ui.setCameraModeUI(payload);
+      ui.setPointerLockUI(payload === 'firstperson', engine.pointerLocked);
+    }
+    if (type === 'pointer_lock') {
+      ui.setPointerLockUI(engine.cameraMode === 'firstperson', payload);
+    }
     if (type === 'hotbar') ui.setHotbarIndex(payload);
   },
 });

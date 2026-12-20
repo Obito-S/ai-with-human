@@ -101,17 +101,21 @@
   <!-- Compact Bottom-Left Open-World Chat Box (Minecraft-style, natural conversation) -->
   <section id="chat-dock">
     <div id="chat-messages"></div>
-    <form id="chat-form">
-      <input id="chat-input" type="text" autocomplete="off" placeholder="按 T 或 Enter 和 Nova 聊天..." />
-      <button type="submit" id="btn-send">发送</button>
-    </form>
+    <div id="chat-form-wrap">
+      <form id="chat-form">
+        <span class="chat-prefix" id="chat-prefix">ALL</span>
+        <input id="chat-input" type="text" autocomplete="off" placeholder="按 Y 给所有人发消息（Enter 发送 / Esc 取消）..." />
+        <button type="submit" id="btn-send">发送</button>
+      </form>
+    </div>
   </section>
 
   <!-- Authentic 9-Slot Voxel Hotbar -->
   <div id="hotbar-wrap">
     <div id="hotbar"></div>
-    <div id="hotbar-hint">WASD 移动 · Space 跳 · 拖拽转视角 · 左键拆 / 右键放 · 1-9 切方块 · V 换视角</div>
+    <div id="hotbar-hint">WASD 移动 · Space 跳 · 左拆 / 右放 · 1-9 切方块 · V 第一/第三人称 · Y 聊天</div>
   </div>
+  <div id="fp-lock-pill" class="hidden">点击画面锁定鼠标视角 · Esc 释放 · Y 聊天</div>
 
   <div id="toast-stack"></div>
 

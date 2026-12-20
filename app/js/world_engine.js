@@ -89,6 +89,7 @@ export class WorldEngine {
     this.dragMoved = 0;
     this.lastMouse = { x: 0, y: 0 };
     this.pointer = new THREE.Vector2(0, 0);
+    this.pointerLocked = false;
     this.raycaster = new THREE.Raycaster();
     this.hoverHit = null; // { block:{x,y,z}, place:{x,y,z} }
 
@@ -811,15 +812,31 @@ export class WorldEngine {
     }, { passive: true });
 
     this.canvas.addEventListener('pointerdown', (e) => {
+      // In first-person mode, clicking canvas locks the mouse immediately for true FPS look (if not typing).
+      if (this.cameraMode === 'firstperson' && !this.pointerLocked && !this._isTyping()) {
+        this.requestPointerLock();
+        return;
+      }
       this.dragging = true;
       this.dragMoved = 0;
       this.lastMouse = { x: e.clientX, y: e.clientY };
     });
+    document.addEventListener('pointerlockchange', () => {
+      this.pointerLocked = document.pointerLockElement === this.canvas;
+      this.onEvent('pointer_lock', this.pointerLocked);
+    });
     window.addEventListener('pointermove', (e) => {
-      const rect = this.canvas.getBoundingClientRect();
       if (this.cameraMode === 'firstperson') {
         this.pointer.set(0, 0);
+        if (this.pointerLocked && !this._isTyping()) {
+          const sens = 0.0024;
+          this.camYaw -= (e.movementX || 0) * sens;
+          this.camPitch = clamp(this.camPitch + (e.movementY || 0) * sens, -1.35, 1.35);
+          this.human.yaw = this.camYaw + Math.PI;
+          return;
+        }
       } else {
+        const rect = this.canvas.getBoundingClientRect();
         this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       }
@@ -830,11 +847,15 @@ export class WorldEngine {
       this.dragMoved += Math.hypot(dx, dy);
       if (this.dragMoved > 3) {
         this.camYaw -= dx * 0.0065;
-        this.camPitch = clamp(this.camPitch + dy * 0.0055, -0.55, 1.18);
+        this.camPitch = clamp(this.camPitch + dy * 0.0055, this.cameraMode === 'firstperson' ? -1.35 : 0.05, 1.35);
         if (this.cameraMode === 'firstperson') this.human.yaw = this.camYaw + Math.PI;
       }
     });
     window.addEventListener('pointerup', (e) => {
+      if (this.cameraMode === 'firstperson' && this.pointerLocked && e.target === this.canvas) {
+        this._handleWorldClick(e.button);
+        return;
+      }
       if (!this.dragging) return;
       this.dragging = false;
       if (this.dragMoved < 6 && e.target === this.canvas) {
@@ -893,11 +914,33 @@ export class WorldEngine {
     this.targetBox.position.set(bx, by, bz);
   }
 
+  requestPointerLock() {
+    try {
+      if (this.canvas.requestPointerLock) {
+        const res = this.canvas.requestPointerLock();
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      }
+    } catch {
+      // Fallback drag look remains active if host disallows pointer lock.
+    }
+  }
+
+  exitPointerLock() {
+    try {
+      if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+    } catch {
+      // Ignore
+    }
+  }
+
   setCameraMode(mode) {
     this.cameraMode = mode;
     if (mode === 'firstperson') {
-      this.camPitch = clamp(this.camPitch, -1.1, 1.1);
+      this.camPitch = clamp(this.camPitch, -1.25, 1.25);
+      this.pointer.set(0, 0);
+      this.requestPointerLock();
     } else {
+      this.exitPointerLock();
       this.camPitch = clamp(this.camPitch, 0.08, 1.15);
     }
   }

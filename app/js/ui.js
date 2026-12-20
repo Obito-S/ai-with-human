@@ -49,6 +49,11 @@ export class UIController {
     const isFP = mode === 'firstperson';
     this._el('btn-camera').textContent = isFP ? '📷 第一人称' : '📷 第三人称';
     this._el('crosshair').classList.toggle('hidden', !isFP);
+    if (!isFP) this._el('fp-lock-pill').classList.add('hidden');
+  }
+
+  setPointerLockUI(isFP, locked) {
+    this._el('fp-lock-pill').classList.toggle('hidden', !isFP || locked);
   }
 
   setHotbarIndex(idx) {
@@ -243,15 +248,21 @@ export class UIController {
   }
 
   _bind() {
-    // T / Enter shortcut to focus chat cleanly
+    // CS2-style Y key all-chat (also supports Enter / Esc)
+    const chatInput = this._el('chat-input');
+    const chatForm = this._el('chat-form');
+    chatInput.addEventListener('focus', () => chatForm.classList.add('focused'));
+    chatInput.addEventListener('blur', () => chatForm.classList.remove('focused'));
+
     window.addEventListener('keydown', (e) => {
-      const input = this._el('chat-input');
       const typing = document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
-      if (!typing && (e.key.toLowerCase() === 't' || e.key === 'Enter')) {
+      if (!typing && (e.key.toLowerCase() === 'y' || e.key === 'Enter')) {
         e.preventDefault();
-        input.focus();
-      } else if (e.key === 'Escape' && document.activeElement === input) {
-        input.blur();
+        this.handlers.onOpenChat();
+        chatInput.focus();
+      } else if (e.key === 'Escape' && document.activeElement === chatInput) {
+        chatInput.blur();
+        this.handlers.onCloseChat();
       }
     });
 
@@ -306,14 +317,15 @@ export class UIController {
     this._el('btn-create-snapshot').addEventListener('click', () => this.handlers.onCreateSnapshot());
     this._el('btn-refresh-snapshots').addEventListener('click', () => this.handlers.onRefreshSnapshots());
 
-    // Chat
+    // Chat submit -> send & return directly to gameplay (just like CS2!)
     this._el('chat-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const input = this._el('chat-input');
       const val = input.value.trim();
-      if (!val) { input.blur(); return; }
       input.value = '';
-      this.handlers.onSendChat(val);
+      input.blur();
+      if (val) this.handlers.onSendChat(val);
+      this.handlers.onCloseChat();
     });
 
     // Settings
