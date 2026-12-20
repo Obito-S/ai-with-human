@@ -1101,6 +1101,21 @@ export class WorldEngine {
 
   aiClearBuildQueue() {
     this.ai.buildQueue = [];
+    this.ai.stuckTimer = 0;
+  }
+
+  _execBuildJob(job) {
+    this.ai.buildQueue.shift();
+    this.ai.swingTimer = 0.22;
+    this.aiLookAt(job.x, job.z);
+    if (job.op === 'break') {
+      this.setBlock(job.x, job.y, job.z, null);
+      this.sound?.popRemove();
+    } else {
+      this.setBlock(job.x, job.y, job.z, job.type);
+      this.sound?.popPlace();
+    }
+    this.ai.buildCooldown = 0.1;
   }
 
   // --- Save / Load Compact World Deltas ---
@@ -1271,29 +1286,28 @@ export class WorldEngine {
   }
 
   _updateAI(dt) {
-    // 1. Process embodied build queue (walk close, look at block, swing arm, place/break!)
+    // 1. Process embodied build queue (walk near, look at block, swing arm, place/break!)
     if (this.ai.buildQueue.length > 0) {
       const job = this.ai.buildQueue[0];
       const dist = Math.hypot(job.x - this.ai.pos.x, job.z - this.ai.pos.z);
-      if (dist > 3.6) {
-        this.ai.target = { x: job.x + (this.ai.pos.x > job.x ? 2.1 : -2.1), z: job.z + (this.ai.pos.z > job.z ? 2.1 : -2.1) };
+      if (dist > 6.5) {
+        this.ai.target = { x: job.x + (this.ai.pos.x > job.x ? 2.5 : -2.5), z: job.z + (this.ai.pos.z > job.z ? 2.5 : -2.5) };
         this.ai.activity = 'walking_to_build';
+        // Stuck-wall guard: if builder can't move closer for ~1.2s, extend creative build reach so AI never soft-locks!
+        this.ai.stuckTimer = (this.ai.stuckTimer || 0) + dt;
+        if (this.ai.stuckTimer > 1.2) {
+          this.ai.target = null;
+          this.ai.stuckTimer = 0;
+          this._execBuildJob(job);
+        }
       } else {
         this.ai.target = null;
+        this.ai.stuckTimer = 0;
         this.ai.activity = 'building';
         this.aiLookAt(job.x, job.z);
         this.ai.buildCooldown -= dt;
         if (this.ai.buildCooldown <= 0) {
-          this.ai.buildQueue.shift();
-          this.ai.swingTimer = 0.25;
-          if (job.op === 'break') {
-            this.setBlock(job.x, job.y, job.z, null);
-            this.sound?.popRemove();
-          } else {
-            this.setBlock(job.x, job.y, job.z, job.type);
-            this.sound?.popPlace();
-          }
-          this.ai.buildCooldown = 0.16;
+          this._execBuildJob(job);
         }
       }
     } else if (this.ai.following) {
