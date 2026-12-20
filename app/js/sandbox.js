@@ -75,6 +75,8 @@ export class LiveCodeSandbox {
       getBlock: (x, y, z) => engine.getBlock(x, y, z),
       setBlock: (x, y, z, type) => engine.setBlock(x, y, z, type),
       getTerrainHeight: (x, z) => engine.getTerrainHeight(x, z),
+      placeSign: (id, opts) => engine.placeSign(id, opts || {}),
+      removeSign: (id) => engine.removeSign(id),
       getHumanPos: () => ({
         x: Number(engine.human.pos.x.toFixed(1)),
         y: Number(engine.human.pos.y.toFixed(1)),

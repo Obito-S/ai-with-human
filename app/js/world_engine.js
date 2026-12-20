@@ -82,6 +82,9 @@ export class WorldEngine {
     this.edits = new Map();         // Permanent infinite player/AI edits delta: "x,y,z" -> type | null
     this.editsByChunk = new Map();  // "cx,cz" -> Set<key3> for O(1) chunk overlay on stream-in!
     this.chunks = new Map();        // "cx,cz" -> { cx, cz, group, meshes: Map<type,InstancedMesh>, lanterns, flowers, keys: string[], dirty }
+    this.signs = new Map();         // id -> { group, meta }
+    this.signGroup = new THREE.Group();
+    this.scene.add(this.signGroup);
     this.lanternLights = [];
     this.worldGroup = new THREE.Group();
     this.scene.add(this.worldGroup);
@@ -1015,6 +1018,81 @@ export class WorldEngine {
     agent.buildCooldown = 0.1;
   }
 
+  // --- 3D Lacquered Calligraphy Plaques / Signs ---
+  placeSign(id, opts = {}) {
+    const sid = String(id);
+    this.removeSign(sid);
+    const {
+      text = '牌匾', subtitle = '', x = 0, y = 5, z = 0,
+      width = 3.8, height = 1.35, yaw = 0,
+      bg = '#171310', border = '#eab308', color = '#fde047',
+    } = opts;
+
+    const cw = 1024;
+    const ch = Math.max(256, Math.round(cw * (height / width)));
+    const canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext('2d');
+
+    // Deep lacquered wood background
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, cw, ch);
+    // Double gilded frame border
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 22;
+    ctx.strokeRect(18, 18, cw - 36, ch - 36);
+    ctx.lineWidth = 5;
+    ctx.strokeRect(44, 44, cw - 88, ch - 88);
+    // Corner ornaments
+    for (const [ox, oy] of [[44, 44], [cw - 64, 44], [44, ch - 64], [cw - 64, ch - 64]]) {
+      ctx.fillStyle = border;
+      ctx.fillRect(ox, oy, 20, 20);
+    }
+    // Bold classical calligraphy text
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const mainSize = Math.round(ch * (subtitle ? 0.48 : 0.62));
+    ctx.font = `bold ${mainSize}px "KaiTi", "STKaiti", "Songti SC", "SimSun", "Microsoft YaHei", serif`;
+    ctx.shadowColor = 'rgba(250, 204, 21, 0.55)';
+    ctx.shadowBlur = 18;
+    ctx.fillText(String(text), cw / 2, subtitle ? ch * 0.44 : ch * 0.52);
+    if (subtitle) {
+      ctx.shadowBlur = 6;
+      ctx.font = `600 ${Math.round(ch * 0.16)}px "Microsoft YaHei", sans-serif`;
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillText(String(subtitle), cw / 2, ch * 0.78);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const faceMat = new THREE.MeshBasicMaterial({ map: tex });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.75, metalness: 0.15 });
+
+    const group = new THREE.Group();
+    const back = new THREE.Mesh(new THREE.BoxGeometry(width + 0.18, height + 0.18, 0.22), frameMat);
+    const frontFace = new THREE.Mesh(new THREE.PlaneGeometry(width, height), faceMat);
+    frontFace.position.z = 0.115;
+    const rearFace = new THREE.Mesh(new THREE.PlaneGeometry(width, height), faceMat);
+    rearFace.position.z = -0.115;
+    rearFace.rotation.y = Math.PI;
+    group.add(back, frontFace, rearFace);
+    group.position.set(x, y, z);
+    group.rotation.y = yaw;
+    this.signGroup.add(group);
+    this.signs.set(sid, { group, meta: { id: sid, text, subtitle, x, y, z, width, height, yaw, bg, border, color } });
+    return true;
+  }
+
+  removeSign(id) {
+    const entry = this.signs.get(String(id));
+    if (!entry) return false;
+    this.signGroup.remove(entry.group);
+    this.signs.delete(String(id));
+    return true;
+  }
+
   // --- Save / Load Compact Infinite World Deltas ---
   exportWorldState() {
     const edits = [];
@@ -1023,8 +1101,9 @@ export class WorldEngine {
     }
     const agentsPos = {};
     for (const [id, a] of this.agents.entries()) agentsPos[id] = { x: a.pos.x, y: a.pos.y, z: a.pos.z };
+    const signs = Array.from(this.signs.values()).map((s) => s.meta);
     return {
-      timeOfDay: this.timeOfDay, edits,
+      timeOfDay: this.timeOfDay, edits, signs,
       human: { x: this.human.pos.x, y: this.human.pos.y, z: this.human.pos.z, yaw: this.human.yaw },
       ai: agentsPos.nova || { x: -0.2, y: 2.5, z: 1.8 },
       agents: agentsPos,
@@ -1036,6 +1115,9 @@ export class WorldEngine {
     if (typeof state.timeOfDay === 'number') this.applyTimeOfDay(state.timeOfDay);
     if (Array.isArray(state.edits)) {
       for (const [x, y, z, type] of state.edits) this.setBlock(x, y, z, type, { record: true, fx: false });
+    }
+    if (Array.isArray(state.signs)) {
+      for (const s of state.signs) if (s && s.id) this.placeSign(s.id, s);
     }
     if (state.human) {
       this.human.pos.set(state.human.x ?? 3.2, MAX_HEIGHT, state.human.z ?? 4.2);
