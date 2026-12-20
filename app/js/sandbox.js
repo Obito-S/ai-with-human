@@ -46,6 +46,7 @@ export class LiveCodeSandbox {
       lookAtHuman: () => engine.aiLookAtHuman(),
       jump: () => engine.aiJump(),
       wave: () => engine.aiWave(),
+      setAppearance: (opts) => engine.aiSetAppearance(opts || {}),
       buildBlock: (x, y, z, blockType = 'planks') => engine.aiQueueBlock('place', x, y, z, blockType),
       breakBlock: (x, y, z) => engine.aiQueueBlock('break', x, y, z),
       buildBox: (x1, y1, z1, x2, y2, z2, blockType = 'planks', hollow = false) =>

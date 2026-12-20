@@ -712,8 +712,43 @@ export class WorldEngine {
       const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.12, 0.33), new THREE.MeshStandardMaterial({ color: 0xf4b942 }));
       scarf.position.y = 1.25;
       g.add(scarf);
+    } else if (accessory === 'handsome') {
+      // Stylish layered streetwear handsome guy: inner white tee, open jacket lapels, layered fringe hair, white sneakers!
+      const tee = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.64, 0.3), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 }));
+      tee.position.set(0, 0.95, 0.01);
+      const collar = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.34), new THREE.MeshStandardMaterial({ color: 0x181c24, roughness: 0.8 }));
+      collar.position.set(0, 1.24, 0);
+      const chain = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.03), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 }));
+      chain.position.set(0, 1.15, 0.165);
+      // Layered hair fringe & back volume
+      const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.38, 0.16), hairMat);
+      hairBack.position.set(0, 1.56, -0.22);
+      const bangL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.12), hairMat);
+      bangL.position.set(-0.14, 1.66, 0.23);
+      bangL.rotation.z = -0.18;
+      const bangR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.12), hairMat);
+      bangR.position.set(0.16, 1.68, 0.23);
+      bangR.rotation.z = 0.22;
+      const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.42), hairMat);
+      hairTop.position.set(-0.02, 1.84, 0.02);
+      // Crisp eye catchlights
+      const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const gL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.022), glintMat);
+      gL.position.set(-0.13, 1.555, 0.248);
+      const gR = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.022), glintMat);
+      gR.position.set(0.09, 1.555, 0.248);
+      // Clean white sneakers
+      const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65 });
+      const soleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+      for (const sx of [-0.13, 0.13]) {
+        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.255, 0.12, 0.3), shoeMat);
+        shoe.position.set(sx, 0.08, 0.03);
+        const sole = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.04, 0.31), soleMat);
+        sole.position.set(sx, 0.02, 0.03);
+        g.add(shoe, sole);
+      }
+      g.add(tee, collar, chain, hairBack, bangL, bangR, hairTop, gL, gR);
     } else if (accessory === 'nova_badge') {
-      // Subtle teal explorer backpack + tiny glowing chest core so Nova looks unique yet grounded!
       const pack = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.44, 0.16), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
       pack.position.set(0, 0.98, -0.2);
       const badge = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.04), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
@@ -734,12 +769,29 @@ export class WorldEngine {
     this.scene.add(this.human.group);
 
     const np = this._createVoxelPerson({
-      shirt: 0x2b8ab8, pants: 0x3b4252, skin: 0xf5f8fc, hair: 0x1e3a5f, eyeCol: 0x38bdf8, accessory: 'nova_badge',
+      shirt: 0x1e2430, pants: 0x2d3748, skin: 0xf3c6a0, hair: 0x1d1a1a, eyeCol: 0x1c1917, accessory: 'handsome',
     });
     this.ai.group = np.group;
     this.ai.parts = np.parts;
     this.ai.pos.set(-0.2, 2.5, 1.8);
     this.ai.group.position.copy(this.ai.pos);
+    this.scene.add(this.ai.group);
+  }
+
+  aiSetAppearance(opts = {}) {
+    if (this.ai.group) this.scene.remove(this.ai.group);
+    const np = this._createVoxelPerson({
+      shirt: opts.shirt ?? 0x1e2430,
+      pants: opts.pants ?? 0x2d3748,
+      skin: opts.skin ?? 0xf3c6a0,
+      hair: opts.hair ?? 0x1d1a1a,
+      eyeCol: opts.eyeCol ?? 0x1c1917,
+      accessory: opts.accessory ?? 'handsome',
+    });
+    this.ai.group = np.group;
+    this.ai.parts = np.parts;
+    this.ai.group.position.copy(this.ai.pos);
+    this.ai.group.rotation.y = this.ai.yaw;
     this.scene.add(this.ai.group);
   }
 

@@ -31,21 +31,25 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://127.0.0.1:43210")
     parser.add_argument("--since-id", default="", help="Wait for human message after this message id")
+    parser.add_argument("--since-ts", type=float, default=0.0, help="Ignore messages with ts <= since-ts")
     parser.add_argument("--interval", type=float, default=0.45)
     parser.add_argument("--timeout", type=float, default=300.0)
     args = parser.parse_args()
 
     seen_ids: set[str] = set()
+    min_ts = args.since_ts
+    try:
+        init = _fetch_state(args.url)
+        for m in init.get("recent_chat", []):
+            mid = m.get("id")
+            if mid and (not args.since_id or m.get("ts", 0) <= min_ts):
+                seen_ids.add(mid)
+            if not args.since_id and min_ts == 0.0:
+                min_ts = max(min_ts, float(m.get("ts", 0)))
+    except Exception:
+        pass
     if args.since_id:
         seen_ids.add(args.since_id)
-    else:
-        try:
-            init = _fetch_state(args.url)
-            for m in init.get("recent_chat", []):
-                if m.get("id"):
-                    seen_ids.add(m["id"])
-        except Exception:
-            pass
 
     start = time.time()
     while time.time() - start < args.timeout:
@@ -54,7 +58,8 @@ def main() -> int:
             chat = state.get("recent_chat", [])
             for m in chat:
                 mid = m.get("id")
-                if not mid or mid in seen_ids:
+                mts = float(m.get("ts", 0))
+                if not mid or mid in seen_ids or mts <= min_ts:
                     continue
                 if m.get("role") == "human":
                     print(json.dumps({"event": "human_message", "message": m, "telemetry": state.get("telemetry", {})}, ensure_ascii=False, indent=2))
