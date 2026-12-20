@@ -66,11 +66,16 @@ export class WorldEngine {
     this.dirtyMeshes = false;
     this.lanternLights = [];
 
-    // Deco flowers
+    // Deco flowers & sculpted multi-part lanterns
     this.decoGroup = new THREE.Group();
     this.scene.add(this.decoGroup);
+    this.lanternGroup = new THREE.Group();
+    this.scene.add(this.lanternGroup);
     this.voxelGroup = new THREE.Group();
     this.scene.add(this.voxelGroup);
+
+    this.lanternIronMat = new THREE.MeshStandardMaterial({ color: 0x262b36, roughness: 0.55, metalness: 0.65 });
+    this.lanternCoreMat = new THREE.MeshStandardMaterial({ color: 0xffdf80, emissive: 0xff9f2e, emissiveIntensity: 1.45, roughness: 0.2 });
 
     // State
     this.clock = new THREE.Clock();
@@ -579,6 +584,23 @@ export class WorldEngine {
 
     const dummy = new THREE.Object3D();
     for (const [type, list] of buckets.entries()) {
+      if (type === 'lantern') {
+        // Keep invisible raycast hitbox for breaking/targeting, render sculpted iron-cage lanterns separately!
+        const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+        const hitMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.54, 0.72, 0.54), hitMat, list.length);
+        hitMesh.userData.blockType = type;
+        hitMesh.userData.coords = list;
+        list.forEach(([x, y, z], i) => {
+          dummy.position.set(x, y - 0.14, z);
+          dummy.updateMatrix();
+          hitMesh.setMatrixAt(i, dummy.matrix);
+        });
+        hitMesh.instanceMatrix.needsUpdate = true;
+        this.voxelGroup.add(hitMesh);
+        this.instancedMeshes.set(type, hitMesh);
+        this._rebuildLanternModels(list);
+        continue;
+      }
       const geo = type === 'water' ? this.waterGeo : this.blockGeo;
       const mat = this.materials[type];
       const mesh = new THREE.InstancedMesh(geo, mat, list.length);
@@ -596,7 +618,44 @@ export class WorldEngine {
       this.voxelGroup.add(mesh);
       this.instancedMeshes.set(type, mesh);
     }
+    if (!buckets.has('lantern')) this._rebuildLanternModels([]);
     this.dirtyMeshes = false;
+  }
+
+  _rebuildLanternModels(list) {
+    while (this.lanternGroup.children.length) this.lanternGroup.remove(this.lanternGroup.children[0]);
+    const baseGeo = new THREE.BoxGeometry(0.46, 0.09, 0.46);
+    const coreGeo = new THREE.BoxGeometry(0.32, 0.42, 0.32);
+    const capGeo = new THREE.BoxGeometry(0.44, 0.08, 0.44);
+    const topGeo = new THREE.BoxGeometry(0.24, 0.09, 0.24);
+    const ringGeo = new THREE.TorusGeometry(0.08, 0.02, 6, 12);
+    const strutGeo = new THREE.BoxGeometry(0.045, 0.44, 0.045);
+
+    for (const [x, y, z] of list) {
+      const l = new THREE.Group();
+      l.position.set(x, y - 0.5, z); // rest cleanly on block top beneath!
+
+      const base = new THREE.Mesh(baseGeo, this.lanternIronMat);
+      base.position.y = 0.045;
+      const core = new THREE.Mesh(coreGeo, this.lanternCoreMat);
+      core.position.y = 0.3;
+      const cap = new THREE.Mesh(capGeo, this.lanternIronMat);
+      cap.position.y = 0.54;
+      const top = new THREE.Mesh(topGeo, this.lanternIronMat);
+      top.position.y = 0.62;
+      const ring = new THREE.Mesh(ringGeo, this.lanternIronMat);
+      ring.position.y = 0.72;
+      l.add(base, core, cap, top, ring);
+
+      for (const sx of [-0.17, 0.17]) {
+        for (const sz of [-0.17, 0.17]) {
+          const strut = new THREE.Mesh(strutGeo, this.lanternIronMat);
+          strut.position.set(sx, 0.3, sz);
+          l.add(strut);
+        }
+      }
+      this.lanternGroup.add(l);
+    }
   }
 
   // --- Voxel API ---
@@ -1037,6 +1096,7 @@ export class WorldEngine {
     this.sunMesh.visible = elev > -0.15;
     this.moonMesh.visible = elev < 0.1;
     for (const pt of this.lanternLights) pt.intensity = lamp;
+    if (this.lanternCoreMat) this.lanternCoreMat.emissiveIntensity = 0.8 + lamp * 0.9;
   }
 
   // --- Embodied AI Actions ---
@@ -1348,18 +1408,58 @@ export class WorldEngine {
       const dz = this.ai.target.z - this.ai.pos.z;
       const dist = Math.hypot(dx, dz);
       if (dist > 0.35) {
-        const vx = (dx / dist) * this.ai.speed * dt;
-        const vz = (dz / dist) * this.ai.speed * dt;
-        if (this._canWalkTo(this.ai.pos.x + vx, this.ai.pos.z, this.ai.pos.y)) this.ai.pos.x += vx;
-        if (this._canWalkTo(this.ai.pos.x, this.ai.pos.z + vz, this.ai.pos.y)) this.ai.pos.z += vz;
-        // Auto-jump up 1-block ledges when climbing toward a target or player!
-        const nextY = this.getWalkableY(this.ai.pos.x + vx * 2.5, this.ai.pos.z + vz * 2.5, this.ai.pos.y + 0.9);
-        if (this.ai.onGround && nextY > this.ai.pos.y + 0.45 && nextY <= this.ai.pos.y + 1.25) {
-          this.ai.velY = 8.0;
+        const baseAngle = Math.atan2(dx, dz);
+        const step = this.ai.speed * dt;
+        // Smart fan steering: dodge walls, rivers, and deep pits instead of blindly walking in!
+        const offsets = [0, 0.65, -0.65, 1.3, -1.3, 1.95, -1.95];
+        let moved = false;
+        const inPit = this.ai.pos.y < 1.9;
+        for (const off of offsets) {
+          const ang = baseAngle + off;
+          const nx = this.ai.pos.x + Math.sin(ang) * step;
+          const nz = this.ai.pos.z + Math.cos(ang) * step;
+          const lookX = this.ai.pos.x + Math.sin(ang) * 0.72;
+          const lookZ = this.ai.pos.z + Math.cos(ang) * 0.72;
+          if (!this._canWalkTo(nx, nz, this.ai.pos.y)) continue;
+          const aheadY = this.getWalkableY(lookX, lookZ, this.ai.pos.y + 0.9);
+          const aheadIsWater = this.getBlock(lookX, 1, lookZ) === 'water';
+          // Avoid dropping into water or deep holes unless already inside one escaping!
+          if (!inPit && (aheadIsWater || aheadY < this.ai.pos.y - 1.5)) continue;
+          this.ai.pos.x = nx;
+          this.ai.pos.z = nz;
+          this.ai.yaw = ang;
+          // Auto-jump up 1-block ledges & climb right out of pits!
+          if (this.ai.onGround && aheadY > this.ai.pos.y + 0.35 && aheadY <= this.ai.pos.y + 1.35) {
+            this.ai.velY = 8.4;
+            this.ai.onGround = false;
+          }
+          moved = true;
+          moving = true;
+          break;
+        }
+        // Stuck escape detector (for corners/pits when zombies arrive!)
+        if (!this.ai.lastCheckPos) this.ai.lastCheckPos = { x: this.ai.pos.x, z: this.ai.pos.z, t: 0 };
+        this.ai.lastCheckPos.t += dt;
+        if (this.ai.lastCheckPos.t > 0.7) {
+          const disp = Math.hypot(this.ai.pos.x - this.ai.lastCheckPos.x, this.ai.pos.z - this.ai.lastCheckPos.z);
+          this.ai.lastCheckPos = { x: this.ai.pos.x, z: this.ai.pos.z, t: 0 };
+          if ((disp < 0.3 || !moved) && this.ai.onGround) {
+            this.ai.velY = 8.6;
+            this.ai.onGround = false;
+            const sideAng = baseAngle + (Math.random() > 0.5 ? 1.57 : -1.57);
+            const sx = this.ai.pos.x + Math.sin(sideAng) * 0.45;
+            const sz = this.ai.pos.z + Math.cos(sideAng) * 0.45;
+            if (this._canWalkTo(sx, sz, this.ai.pos.y)) {
+              this.ai.pos.x = sx;
+              this.ai.pos.z = sz;
+            }
+          }
+        }
+        // Never remain passively stuck inside a pit even when target is near edge
+        if (inPit && this.ai.onGround) {
+          this.ai.velY = 8.4;
           this.ai.onGround = false;
         }
-        this.ai.yaw = Math.atan2(dx, dz);
-        moving = true;
       } else {
         this.ai.target = null;
         if (this.ai.buildQueue.length === 0) this.ai.activity = 'idle';
