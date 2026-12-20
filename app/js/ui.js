@@ -40,14 +40,17 @@ export class UIController {
     this._el('sse-dot').classList.toggle('online', Boolean(online));
   }
 
-  updateHUD(hour, pos, agentCount = 1, res = null) {
+  updateHUD(hour, pos, agentCount = 1, res = null, village = null) {
     this._el('hud-clock').textContent = formatHour(hour);
     this._el('hud-coords').textContent = `${Math.round(pos.x)}, ${Math.round(pos.y)}, ${Math.round(pos.z)}`;
     const ac = this._el('hud-agents');
     if (ac) ac.textContent = `${agentCount} AI`;
     if (res) {
       const rr = this._el('hud-res');
-      if (rr) rr.textContent = `🌾 ${res.food} · 🪵 ${res.materials} · 💡 ${res.science}`;
+      if (rr) {
+        const popPart = village ? ` · 👨‍👩‍👧 ${village.population}/${village.housing_cap} · ${village.phase_icon} ${village.phase_label}` : '';
+        rr.textContent = `🌾 ${res.food} · 🪵 ${res.materials} · 💡 ${res.science}${popPart}`;
+      }
     }
   }
 

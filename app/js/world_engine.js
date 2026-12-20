@@ -1108,6 +1108,7 @@ export class WorldEngine {
     const signs = Array.from(this.signs.values()).map((s) => s.meta);
     return {
       timeOfDay: this.timeOfDay, edits, signs,
+      village: this.living?.exportState() || null,
       human: { x: this.human.pos.x, y: this.human.pos.y, z: this.human.pos.z, yaw: this.human.yaw },
       ai: agentsPos.nova || { x: -0.2, y: 2.5, z: 1.8 },
       agents: agentsPos,
@@ -1123,6 +1124,7 @@ export class WorldEngine {
     if (Array.isArray(state.signs)) {
       for (const s of state.signs) if (s && s.id) this.placeSign(s.id, s);
     }
+    if (state.village && this.living) this.living.importState(state.village);
     if (state.human) {
       this.human.pos.set(state.human.x ?? 3.2, MAX_HEIGHT, state.human.z ?? 4.2);
       if (typeof state.human.yaw === 'number') this.human.yaw = state.human.yaw;
@@ -1150,6 +1152,7 @@ export class WorldEngine {
       loaded_chunks: this.chunks.size,
       edits_count: this.edits.size,
       resources: this.living?.resources || { food: 0, materials: 0, science: 0 },
+      village: this.living?.getVillageStats() || null,
       time_of_day: Number(this.timeOfDay.toFixed(2)),
       places: { player_cabin: [-6, -4], nova_workshop: [-6, 6], village_square: [3, 5], river_bridge: [11, 1], xiaoshengxianzhuang: [26, -15] },
     };

@@ -180,6 +180,10 @@ engine = new WorldEngine({
       ui.setPointerLockUI(engine.cameraMode === 'firstperson', payload);
     }
     if (type === 'hotbar') ui.setHotbarIndex(payload);
+    if (type === 'village_event') {
+      ui.toast(payload);
+      ui.addChatMessage({ role: 'system', text: payload });
+    }
   },
 });
 
@@ -310,7 +314,7 @@ async function boot() {
   bridge.connect();
   setInterval(() => {
     bridge.pushTelemetry(engine.getTelemetry());
-    ui.updateHUD(engine.timeOfDay, engine.human.pos, engine.agents.size, engine.living?.resources);
+    ui.updateHUD(engine.timeOfDay, engine.human.pos, engine.agents.size, engine.living?.resources, engine.living?.getVillageStats());
   }, 500);
 }
 

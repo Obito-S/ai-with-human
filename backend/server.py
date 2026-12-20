@@ -236,6 +236,16 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def disable_static_cache(request: Request, call_next):
+    response = await call_next(request)
+    p = request.url.path.lower()
+    if p == "/" or p.endswith((".js", ".css", ".html")):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
 def verify_bridge_auth(x_bridge_token: Optional[str] = Header(default=None)) -> None:
     if not store.settings.get("bridge_require_token", False):
         return
