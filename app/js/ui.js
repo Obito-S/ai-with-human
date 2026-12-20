@@ -40,9 +40,11 @@ export class UIController {
     this._el('sse-dot').classList.toggle('online', Boolean(online));
   }
 
-  updateHUD(hour, pos) {
+  updateHUD(hour, pos, agentCount = 1) {
     this._el('hud-clock').textContent = formatHour(hour);
     this._el('hud-coords').textContent = `${Math.round(pos.x)}, ${Math.round(pos.y)}, ${Math.round(pos.z)}`;
+    const ac = this._el('hud-agents');
+    if (ac) ac.textContent = `${agentCount} AI`;
   }
 
   setCameraModeUI(mode) {
@@ -101,7 +103,8 @@ export class UIController {
     if (role === 'human' || role === 'ai') {
       const who = document.createElement('span');
       who.className = 'who';
-      who.textContent = role === 'human' ? `${this.humanName}:` : `${this.aiName}:`;
+      who.textContent = role === 'human' ? `${this.humanName}:` : `${entry.meta?.speaker || this.aiName}:`;
+      if (role === 'ai' && entry.meta?.badge_color) who.style.color = entry.meta.badge_color;
       div.appendChild(who);
       div.appendChild(document.createTextNode(entry.text || ''));
     } else {

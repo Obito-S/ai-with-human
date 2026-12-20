@@ -19,18 +19,22 @@ Hot-reload brain file: ${brainFile}
 
 This is ONE continuous open world (houses, river, bridge, forests, rolling hills). Just talk like a real friend and walk/build physically — no quizzes, no map switching!
 
-Endpoints:
-- GET ${bridgeUrl}/api/bridge/state  -> read player/AI coordinates, time, recent chat
-- POST ${bridgeUrl}/api/bridge/say   -> JSON { "text": "..." }
-- POST ${bridgeUrl}/api/bridge/code  -> JSON { "code": "<JS>", "label": "...", "message": "...", "force_run": true }
+Endpoints (Single-Agent & Multi-Agent Co-op):
+- GET  ${bridgeUrl}/api/bridge/state                    -> player, all AI residents, time, recent chat
+- GET  ${bridgeUrl}/api/bridge/agents                   -> list spawned AI residents
+- POST ${bridgeUrl}/api/bridge/agents/{id}/join         -> spawn your own body { "name": "GPT", "badge_color": "#10b981", "greeting": "..." }
+- POST ${bridgeUrl}/api/bridge/agents/{id}/leave        -> leave the village
+- POST ${bridgeUrl}/api/bridge/agents/{id}/say          -> speak as your own body { "text": "..." }
+- POST ${bridgeUrl}/api/bridge/agents/{id}/code         -> run JS bound to your own body { "code": "<JS>", "label": "...", "force_run": true }
+- Legacy single-agent: POST ${bridgeUrl}/api/bridge/say or /api/bridge/code (routes to "nova")
 
 Embodied World SDK inside JS:
-- self.say(text), self.walkTo(x,z,speed), self.followHuman(true|false), self.lookAtHuman(), self.wave(), self.jump()
+- self.id, self.name, self.say(text), self.walkTo(x,z,speed), self.walkToAgent(id), self.lookAtAgent(id), self.followHuman(true|false), self.lookAtHuman(), self.wave(), self.jump(), self.setAppearance({shirt,pants,skin,hair,eyeCol,accessory})
 - self.buildBlock(x,y,z,'grass'|'dirt'|'cobble'|'stone'|'planks'|'log'|'brick'|'sand'|'glass'|'leaves'|'lantern'|'roof'|'bookshelf'|'crafting')
 - self.breakBlock(x,y,z), self.buildBox(x1,y1,z1,x2,y2,z2,type,hollow), self.clearBuildQueue()
-- world.getBlock(x,y,z), world.setBlock(x,y,z,type|null), world.getTerrainHeight(x,z), world.getHumanPos(), world.getTimeOfDay()
-- memory (persistent across reloads)
-- Return { onUpdate(dt,t){}, onChat(text){}, onStop(){} } to live autonomously!`;
+- world.getBlock(x,y,z), world.setBlock(x,y,z,type|null), world.getTerrainHeight(x,z), world.getHumanPos(), world.getAgents(), world.getAgentPos(id), world.getTimeOfDay()
+- memory (isolated persistent object per agent)
+- Return { onUpdate(dt,t){}, onChat(text, sender){}, onStop(){} } to live autonomously!`;
 }
 
 ui = new UIController({
@@ -185,28 +189,61 @@ sandbox = new LiveCodeSandbox({
   onCodeStatus: (status) => ui.setCodeStatus(status),
 });
 
+let reloading = false;
+async function autoHotReload(file, cssOnly) {
+  if (reloading) return;
+  if (cssOnly) {
+    const link = document.querySelector('link[rel="stylesheet"]');
+    if (link) {
+      link.href = `/css/style.css?t=${Date.now()}`;
+      ui.toast(`样式已热更新 (${file})`);
+    }
+    return;
+  }
+  reloading = true;
+  ui.toast(`🔄 ${file} 已更新，正在自动保存并热刷新...`);
+  try {
+    await bridge.saveWorld(engine.exportWorldState());
+  } catch {
+    // Still reload cleanly even if save skipped
+  }
+  setTimeout(() => window.location.reload(), 240);
+}
+
 bridge = new BridgeClient({
   onConnection: (online) => ui.setSSEStatus(online),
   onEvent: (type, payload) => {
     if (type === 'chat_message') {
       ui.addChatMessage(payload);
       if (payload.role === 'ai') {
-        engine.aiSay(payload.text, 5.5);
+        const aid = payload.meta?.agent_id || 'nova';
+        engine.aiSay(payload.text, 5.5, aid);
+        sandbox.notifyChat(payload.text || '', aid);
         sound.chatPing();
       }
     } else if (type === 'chat_cleared') {
       ui.clearChatUI();
     } else if (type === 'human_spoke') {
-      sandbox.notifyChat(payload.text || '');
+      sandbox.notifyChat(payload.text || '', 'human');
+    } else if (type === 'agent_join') {
+      engine.addOrUpdateAgent(payload);
+      ui.toast(`${payload.name || payload.id} 已进入世界`);
+    } else if (type === 'agent_leave') {
+      engine.removeAgent(payload.agent_id);
+      sandbox.stopAgent(payload.agent_id);
+      ui.toast(`${payload.agent_id} 已离开世界`);
     } else if (type === 'ai_say') {
-      engine.aiSay(payload.text, payload.duration || 5.5);
+      engine.aiSay(payload.text, payload.duration || 5.5, payload.agent_id || 'nova');
     } else if (type === 'code_push') {
+      const aid = payload.agent_id || 'nova';
       ui.setEditorCode(payload.code);
       if (payload.auto_run) {
-        sandbox.run(payload.code, payload.label || 'Live Push');
+        sandbox.run(payload.code, payload.label || 'Live Push', { agentId: aid });
       } else {
         ui.showPendingCode(payload);
       }
+    } else if (type === 'app_reload') {
+      autoHotReload(payload.file || 'app', Boolean(payload.css_only));
     } else if (type === 'module_updated') {
       refreshModules();
       if (payload.enabled) {
@@ -255,13 +292,16 @@ async function boot() {
     ui.applySettingsUI(data.settings, data.providers, data.bridge);
 
     if (data.world && data.world.state) engine.importWorldState(data.world.state);
+    if (Array.isArray(data.agents)) {
+      data.agents.forEach((ag) => engine.addOrUpdateAgent(ag));
+    }
     if (Array.isArray(data.chat)) data.chat.forEach((entry) => ui.addChatMessage(entry));
     ui.renderExamples(data.examples || []);
     ui.renderModules(data.modules || []);
     ui.renderSnapshots(data.snapshots || []);
     if (data.brain_code) {
       ui.setEditorCode(data.brain_code);
-      await sandbox.run(data.brain_code, 'world_live/ai_brain.js');
+      await sandbox.run(data.brain_code, 'world_live/ai_brain.js', { agentId: 'nova' });
     }
   } catch (e) {
     ui.appendConsole('error', `Bootstrap failed: ${e.message}`);
@@ -270,7 +310,7 @@ async function boot() {
   bridge.connect();
   setInterval(() => {
     bridge.pushTelemetry(engine.getTelemetry());
-    ui.updateHUD(engine.timeOfDay, engine.human.pos);
+    ui.updateHUD(engine.timeOfDay, engine.human.pos, engine.agents.size);
   }, 500);
 }
 

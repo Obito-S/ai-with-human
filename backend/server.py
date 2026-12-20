@@ -92,12 +92,90 @@ def _safe_module_name(name: str) -> str:
     return cleaned[:64] or "module"
 
 
+def _safe_agent_id(agent_id: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9_\-]", "", agent_id.strip().lower())
+    return cleaned[:24] or "nova"
+
+
+AGENTS_DIR = WORLD_LIVE_DIR / "agents"
+# Registry of active AI residents (rehydrated to frontend on bootstrap/reconnect!)
+agent_registry: Dict[str, Dict[str, Any]] = {
+    "nova": {
+        "id": "nova",
+        "name": store.settings.get("ai_name", "Nova"),
+        "badge_color": "#38bdf8",
+        "appearance": {"shirt": "#1e2430", "pants": "#2d3748", "skin": "#f3c6a0", "hair": "#1d1a1a", "eyeCol": "#1c1917", "accessory": "handsome"},
+        "x": -0.2,
+        "z": 1.8,
+        "joined_at": time.time(),
+        "last_seen": time.time(),
+    }
+}
+
+
+def _ensure_agent_entry(agent_id: str, name: Optional[str] = None, badge_color: Optional[str] = None) -> Dict[str, Any]:
+    aid = _safe_agent_id(agent_id)
+    if aid not in agent_registry:
+        palette = {
+            "gpt": ("GPT", "#10b981", "#0f766e", "#f1f5f9", "#1e293b"),
+            "codex": ("Codex", "#10b981", "#0f766e", "#f1f5f9", "#1e293b"),
+            "gemini": ("Gemini", "#38bdf8", "#1e3a8a", "#334155", "#1d1a1a"),
+            "claude": ("Claude", "#fb923c", "#9a3412", "#334155", "#2a1f1a"),
+            "deepseek": ("DeepSeek", "#818cf8", "#3730a3", "#1e293b", "#111827"),
+        }
+        default_name, default_badge, shirt, pants, hair = palette.get(
+            aid, (aid.title(), "#a78bfa", "#334155", "#1f2937", "#241d1d")
+        )
+        idx = len(agent_registry)
+        agent_registry[aid] = {
+            "id": aid,
+            "name": name or default_name,
+            "badge_color": badge_color or default_badge,
+            "appearance": {
+                "shirt": shirt,
+                "pants": pants,
+                "skin": "#f3c6a0",
+                "hair": hair,
+                "eyeCol": "#1c1917",
+                "accessory": "handsome",
+            },
+            "x": 2.0 + (idx * 2.0),
+            "z": 2.5 + (idx % 2) * 1.5,
+            "joined_at": time.time(),
+            "last_seen": time.time(),
+        }
+    else:
+        if name:
+            agent_registry[aid]["name"] = name
+        if badge_color:
+            agent_registry[aid]["badge_color"] = badge_color
+        agent_registry[aid]["last_seen"] = time.time()
+    return agent_registry[aid]
+
+
 async def _on_brain_file_changed(code: str, path_str: str) -> None:
     await bus.publish(
         "code_push",
         {
+            "agent_id": "nova",
             "code": code,
             "label": "world_live/ai_brain.js (hot-reload)",
+            "source": "file_watch",
+            "path": path_str,
+            "auto_run": bool(store.settings.get("auto_run_code", True)),
+        },
+    )
+
+
+async def _on_agent_file_changed(agent_id: str, code: str, path_str: str) -> None:
+    entry = _ensure_agent_entry(agent_id)
+    await bus.publish("agent_join", entry)
+    await bus.publish(
+        "code_push",
+        {
+            "agent_id": entry["id"],
+            "code": code,
+            "label": f"world_live/agents/{entry['id']}.js (hot-reload)",
             "source": "file_watch",
             "path": path_str,
             "auto_run": bool(store.settings.get("auto_run_code", True)),
@@ -118,15 +196,29 @@ async def _on_module_file_changed(name: str, code: str, path_str: str) -> None:
     )
 
 
-watcher = LiveFileWatcher(_on_brain_file_changed, _on_module_file_changed, interval=0.75)
+async def _on_app_file_changed(filename: str) -> None:
+    await bus.publish(
+        "app_reload",
+        {"file": filename, "css_only": filename.lower().endswith(".css"), "ts": time.time()},
+    )
+
+
+watcher = LiveFileWatcher(
+    _on_brain_file_changed,
+    _on_module_file_changed,
+    _on_agent_file_changed,
+    _on_app_file_changed,
+    interval=0.65,
+)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     ensure_dirs()
+    AGENTS_DIR.mkdir(parents=True, exist_ok=True)
     brain = WORLD_LIVE_DIR / "ai_brain.js"
     if not brain.exists():
-        brain.write_text("// Nova's live brain — edit this file while the app runs to hot-reload!\n", encoding="utf-8")
+        brain.write_text("// Default Nova live brain — edit this file while the app runs to hot-reload!\n", encoding="utf-8")
     watcher.start()
     yield
     await watcher.stop()
@@ -160,6 +252,8 @@ class BridgeSayRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=4000)
     duration: float = 6.0
     role: str = "ai"
+    agent_id: Optional[str] = None
+    name: Optional[str] = None
     mood: Optional[str] = None
     source: str = "bridge"
 
@@ -167,11 +261,22 @@ class BridgeSayRequest(BaseModel):
 class BridgeCodeRequest(BaseModel):
     code: str = Field(..., min_length=1, max_length=80000)
     label: str = "Live AI Injection"
+    agent_id: Optional[str] = None
+    name: Optional[str] = None
     source: str = "bridge"
     message: Optional[str] = None
     persist_brain: bool = False
     force_run: bool = False
     save_snapshot: bool = True
+
+
+class AgentJoinRequest(BaseModel):
+    name: Optional[str] = None
+    badge_color: Optional[str] = None
+    appearance: Optional[Dict[str, Any]] = None
+    x: Optional[float] = None
+    z: Optional[float] = None
+    greeting: Optional[str] = None
 
 
 class BridgeBoardRequest(BaseModel):
@@ -220,6 +325,7 @@ async def bootstrap() -> Dict[str, Any]:
         "world": store.load_world(),
         "chat": store.chat_history[-80:],
         "brain_code": brain_code,
+        "agents": list(agent_registry.values()),
         "modules": store.list_modules(),
         "examples": await list_examples(),
         "snapshots": store.list_snapshots(),
@@ -228,6 +334,7 @@ async def bootstrap() -> Dict[str, Any]:
             "require_token": bool(store.settings.get("bridge_require_token", False)),
             "token_preview": bridge_token[:6] + "...",
             "brain_file": str(brain_path),
+            "agents_dir": str(AGENTS_DIR),
             "modules_dir": str(MODULES_DIR),
         },
     }
@@ -258,12 +365,17 @@ async def bridge_info() -> Dict[str, Any]:
         "url": f"http://{DEFAULT_HOST}:{DEFAULT_PORT}",
         "endpoints": {
             "state": "GET /api/bridge/state",
+            "agents": "GET /api/bridge/agents",
+            "agent_join": "POST /api/bridge/agents/{agent_id}/join",
+            "agent_leave": "POST /api/bridge/agents/{agent_id}/leave",
+            "agent_say": "POST /api/bridge/agents/{agent_id}/say",
+            "agent_code": "POST /api/bridge/agents/{agent_id}/code",
             "push_code": "POST /api/bridge/code",
             "say": "POST /api/bridge/say",
-            "board": "POST /api/bridge/board",
             "events": "GET /api/events",
         },
         "brain_file": str(WORLD_LIVE_DIR / "ai_brain.js"),
+        "agents_dir": str(AGENTS_DIR),
         "modules_dir": str(MODULES_DIR),
         "require_token": bool(store.settings.get("bridge_require_token", False)),
         "token_file": str((WORLD_LIVE_DIR.parent / "data" / "bridge_token.txt")),
@@ -271,12 +383,109 @@ async def bridge_info() -> Dict[str, Any]:
     }
 
 
+@app.get("/api/bridge/agents", dependencies=[Depends(verify_bridge_auth)])
+async def bridge_list_agents() -> Dict[str, Any]:
+    live_agents = store.live_telemetry.get("agents") or {}
+    merged: List[Dict[str, Any]] = []
+    for aid, info in agent_registry.items():
+        merged.append({**info, "live": live_agents.get(aid)})
+    return {"agents": merged, "count": len(merged)}
+
+
+@app.post("/api/bridge/agents/{agent_id}/join", dependencies=[Depends(verify_bridge_auth)])
+async def bridge_agent_join(agent_id: str, req: AgentJoinRequest) -> Dict[str, Any]:
+    entry = _ensure_agent_entry(agent_id, name=req.name, badge_color=req.badge_color)
+    if req.appearance and isinstance(req.appearance, dict):
+        entry["appearance"].update(req.appearance)
+    if req.x is not None:
+        entry["x"] = float(req.x)
+    if req.z is not None:
+        entry["z"] = float(req.z)
+    await bus.publish("agent_join", entry)
+    if req.greeting:
+        msg = store.add_chat(
+            "ai",
+            req.greeting,
+            source=f"agent:{entry['id']}",
+            meta={"agent_id": entry["id"], "speaker": entry["name"], "badge_color": entry["badge_color"]},
+        )
+        await bus.publish("chat_message", msg)
+        await bus.publish("ai_say", {"agent_id": entry["id"], "text": req.greeting, "duration": 6.0})
+    return {"ok": True, "agent": entry, "sse_clients": bus.client_count}
+
+
+@app.post("/api/bridge/agents/{agent_id}/leave", dependencies=[Depends(verify_bridge_auth)])
+async def bridge_agent_leave(agent_id: str) -> Dict[str, Any]:
+    aid = _safe_agent_id(agent_id)
+    if aid == "nova":
+        raise HTTPException(status_code=400, detail="Default resident 'nova' cannot be despawned.")
+    removed = agent_registry.pop(aid, None)
+    await bus.publish("agent_leave", {"agent_id": aid})
+    return {"ok": True, "removed": bool(removed), "agent_id": aid}
+
+
+@app.post("/api/bridge/agents/{agent_id}/say", dependencies=[Depends(verify_bridge_auth)])
+async def bridge_agent_say(agent_id: str, req: BridgeSayRequest) -> Dict[str, Any]:
+    entry = _ensure_agent_entry(agent_id, name=req.name)
+    await bus.publish("agent_join", entry)
+    msg = store.add_chat(
+        "ai",
+        req.text,
+        source=f"agent:{entry['id']}",
+        meta={"agent_id": entry["id"], "speaker": entry["name"], "badge_color": entry["badge_color"], "duration": req.duration},
+    )
+    await bus.publish("chat_message", msg)
+    await bus.publish("ai_say", {"agent_id": entry["id"], "text": req.text, "duration": req.duration})
+    return {"ok": True, "agent": entry, "entry": msg}
+
+
+@app.post("/api/bridge/agents/{agent_id}/code", dependencies=[Depends(verify_bridge_auth)])
+async def bridge_agent_code(agent_id: str, req: BridgeCodeRequest) -> Dict[str, Any]:
+    entry = _ensure_agent_entry(agent_id, name=req.name)
+    aid = entry["id"]
+    await bus.publish("agent_join", entry)
+    snap = store.create_snapshot(f"[{entry['name']}] {req.label}", req.code) if req.save_snapshot else None
+    if req.persist_brain:
+        AGENTS_DIR.mkdir(parents=True, exist_ok=True)
+        (AGENTS_DIR / f"{aid}.js").write_text(req.code, encoding="utf-8")
+        watcher.seed()
+    if req.message:
+        msg = store.add_chat(
+            "ai",
+            req.message,
+            source=f"agent:{aid}",
+            meta={"agent_id": aid, "speaker": entry["name"], "badge_color": entry["badge_color"]},
+        )
+        await bus.publish("chat_message", msg)
+        await bus.publish("ai_say", {"agent_id": aid, "text": req.message, "duration": 6.0})
+    code_entry = store.add_chat(
+        "code",
+        f"[{entry['name']}] 注入：{req.label} ({len(req.code)} 字符)",
+        source=f"agent:{aid}",
+        meta={"agent_id": aid, "snapshot_id": snap["id"] if snap else None},
+    )
+    await bus.publish("chat_message", code_entry)
+    await bus.publish(
+        "code_push",
+        {
+            "agent_id": aid,
+            "code": req.code,
+            "label": f"[{entry['name']}] {req.label}",
+            "source": f"agent:{aid}",
+            "auto_run": True if req.force_run else bool(store.settings.get("auto_run_code", True)),
+            "snapshot": snap,
+        },
+    )
+    return {"ok": True, "agent": entry, "snapshot": snap, "sse_clients": bus.client_count}
+
+
 @app.get("/api/bridge/state", dependencies=[Depends(verify_bridge_auth)])
 async def bridge_get_state() -> Dict[str, Any]:
     return {
         "telemetry": store.live_telemetry,
-        "recent_chat": store.chat_history[-20:],
-        "mode": store.settings.get("mode", "play"),
+        "agents": list(agent_registry.values()),
+        "recent_chat": store.chat_history[-24:],
+        "mode": store.settings.get("mode", "free"),
         "ai_name": store.settings.get("ai_name", "Nova"),
         "human_name": store.settings.get("human_name", "Player"),
         "sse_clients": bus.client_count,
@@ -353,16 +562,26 @@ async def clear_chat() -> Dict[str, Any]:
 
 @app.post("/api/bridge/say", dependencies=[Depends(verify_bridge_auth)])
 async def bridge_say(req: BridgeSayRequest) -> Dict[str, Any]:
+    if req.agent_id:
+        return await bridge_agent_say(req.agent_id, req)
     role = req.role if req.role in ("ai", "system", "human") else "ai"
-    entry = store.add_chat(role, req.text, source=req.source, meta={"mood": req.mood, "duration": req.duration})
+    aid = "nova" if role == "ai" else None
+    meta = {"mood": req.mood, "duration": req.duration}
+    if aid:
+        meta["agent_id"] = aid
+        meta["speaker"] = agent_registry["nova"]["name"]
+        meta["badge_color"] = agent_registry["nova"]["badge_color"]
+    entry = store.add_chat(role, req.text, source=req.source, meta=meta)
     await bus.publish("chat_message", entry)
     if role == "ai":
-        await bus.publish("ai_say", {"text": req.text, "duration": req.duration, "mood": req.mood})
+        await bus.publish("ai_say", {"agent_id": "nova", "text": req.text, "duration": req.duration, "mood": req.mood})
     return {"ok": True, "entry": entry}
 
 
 @app.post("/api/bridge/code", dependencies=[Depends(verify_bridge_auth)])
 async def bridge_push_code(req: BridgeCodeRequest) -> Dict[str, Any]:
+    if req.agent_id:
+        return await bridge_agent_code(req.agent_id, req)
     snap = None
     if req.save_snapshot:
         snap = store.create_snapshot(req.label, req.code)
@@ -371,20 +590,26 @@ async def bridge_push_code(req: BridgeCodeRequest) -> Dict[str, Any]:
         brain_path.write_text(req.code, encoding="utf-8")
         watcher.seed()
     if req.message:
-        entry = store.add_chat("ai", req.message, source=req.source)
+        entry = store.add_chat(
+            "ai",
+            req.message,
+            source=req.source,
+            meta={"agent_id": "nova", "speaker": agent_registry["nova"]["name"], "badge_color": agent_registry["nova"]["badge_color"]},
+        )
         await bus.publish("chat_message", entry)
-        await bus.publish("ai_say", {"text": req.message, "duration": 6.0})
+        await bus.publish("ai_say", {"agent_id": "nova", "text": req.message, "duration": 6.0})
 
     code_entry = store.add_chat(
         "code",
         f"[{req.source}] 注入代码：{req.label} ({len(req.code)} 字符)",
         source=req.source,
-        meta={"snapshot_id": snap["id"] if snap else None},
+        meta={"agent_id": "nova", "snapshot_id": snap["id"] if snap else None},
     )
     await bus.publish("chat_message", code_entry)
     await bus.publish(
         "code_push",
         {
+            "agent_id": "nova",
             "code": req.code,
             "label": req.label,
             "source": req.source,

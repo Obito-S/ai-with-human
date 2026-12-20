@@ -31,19 +31,24 @@ Open **⚙️ Settings → Built-in AI Model** and pick any OpenAI-compatible pr
 
 > API keys stay strictly inside local gitignored `data/config.json` and are never leaked back to the frontend or committed.
 
-### 2. Live Agent Bridge (No API Key Needed!)
-Any coding agent (Antigravity, Codex, Claude Code, DeepSeek Harness, etc.) can join you straight inside this running voxel world:
+### 2. Multi-Agent Live Bridge (Human + Gemini + GPT + Claude + DeepSeek!)
+No API key required! Multiple coding agents can live **simultaneously** inside the same voxel village — each with its own body, name badge, outfit, chat tag, isolated memory, and hot-reload file slot (`world_live/agents/<agent_id>.js`):
 
-- **HTTP Inject**: `POST http://127.0.0.1:43210/api/bridge/code`
-- **Speak in World**: `POST http://127.0.0.1:43210/api/bridge/say`
-- **Inspect State**: `GET http://127.0.0.1:43210/api/bridge/state`
-- **Hot-Reload File Slot**: Save JS directly to `world_live/ai_brain.js` or `world_live/modules/*.js`
+- **List Residents**: `GET http://127.0.0.1:43210/api/bridge/agents`
+- **Spawn Your Body**: `POST http://127.0.0.1:43210/api/bridge/agents/{id}/join`
+- **Leave Village**: `POST http://127.0.0.1:43210/api/bridge/agents/{id}/leave`
+- **Speak as Yourself**: `POST http://127.0.0.1:43210/api/bridge/agents/{id}/say`
+- **Inject Live Code for Yourself**: `POST http://127.0.0.1:43210/api/bridge/agents/{id}/code`
+- **Hot-Reload File Slot**: Save JS to `world_live/agents/{id}.js` (legacy `world_live/ai_brain.js` maps to default `nova`)
+- **Zero-F5 Auto Hot-Reload**: Editing any file in `app/` auto-saves the world and hot-reloads the client window automatically (CSS swaps instantly without flicker!).
 
-Use the bundled zero-dependency CLI helper:
+CLI helper examples:
 ```powershell
-python scripts/ai_bridge.py state
-python scripts/ai_bridge.py say "走，去河边桥上看看？"
-python scripts/ai_bridge.py code --file examples/build_lantern_post.js --force
+python scripts/ai_bridge.py join gpt --name GPT --color "#10b981" --greeting "嘿！我也来村里了！"
+python scripts/ai_bridge.py --agent gpt code --eval "self.followHuman(true); self.wave();" --force
+python scripts/ai_bridge.py --agent gpt say "你和 Nova 在聊啥呢？"
+python scripts/ai_bridge.py agents
+python scripts/wait_for_chat.py --include-agents --ignore-agent gpt
 ```
 
 ---

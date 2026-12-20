@@ -117,29 +117,20 @@ export class WorldEngine {
       bubbleEl: null,
     };
 
-    // AI companion ("Nova")
+    // Multi-Agent AI residents map (default resident: 'nova')
     this.aiName = 'Nova';
-    this.ai = {
-      pos: new THREE.Vector3(-0.5, 3, 2.5),
-      velY: 0,
-      yaw: 0.7,
-      onGround: true,
-      walkPhase: 0,
-      swingTimer: 0,
-      target: null,
-      speed: 3.7,
-      following: false,
-      activity: 'strolling',
-      wanderCooldown: 3.0,
-      buildQueue: [], // [{ op:'place'|'break', x,y,z, type }]
-      buildCooldown: 0,
-      waveTimer: 0,
-      group: null,
-      parts: {},
-      bubbleTimer: 0,
-      bubbleEl: null,
-      tagEl: null,
-    };
+    this.agents = new Map();
+    this._defaultNovaState = this._makeAgentObj({
+      id: 'nova',
+      name: 'Nova',
+      badge_color: '#38bdf8',
+      appearance: { shirt: 0x1e2430, pants: 0x2d3748, skin: 0xf3c6a0, hair: 0x1d1a1a, eyeCol: 0x1c1917, accessory: 'handsome' },
+      x: -0.2,
+      z: 1.8,
+    });
+    this.agents.set('nova', this._defaultNovaState);
+    // Backward-compatibility alias `this.ai` always points to default 'nova'
+    Object.defineProperty(this, 'ai', { get: () => this.agents.get('nova') });
 
     this._buildSkyAndLights();
     this._buildHorizonSkirt();
@@ -817,6 +808,131 @@ export class WorldEngine {
     return { group: g, parts: { leftLeg, rightLeg, leftArm, rightArm, head, eyeL, eyeR } };
   }
 
+  _makeAgentObj({ id, name, badge_color = '#38bdf8', appearance = {}, x = 0, z = 2 }) {
+    return {
+      id,
+      name: name || id,
+      badgeColor: badge_color,
+      appearance: {
+        shirt: appearance.shirt ?? 0x1e2430,
+        pants: appearance.pants ?? 0x2d3748,
+        skin: appearance.skin ?? 0xf3c6a0,
+        hair: appearance.hair ?? 0x1d1a1a,
+        eyeCol: appearance.eyeCol ?? 0x1c1917,
+        accessory: appearance.accessory ?? 'handsome',
+      },
+      pos: new THREE.Vector3(x, 2.5, z),
+      velY: 0,
+      yaw: 0.7,
+      onGround: true,
+      walkPhase: 0,
+      swingTimer: 0,
+      target: null,
+      speed: 3.8,
+      following: false,
+      activity: 'strolling',
+      wanderCooldown: 2.5 + Math.random() * 4.0,
+      buildQueue: [],
+      buildCooldown: 0,
+      stuckTimer: 0,
+      lastCheckPos: null,
+      waveTimer: 0,
+      group: null,
+      parts: {},
+      bubbleTimer: 0,
+      bubbleEl: null,
+      tagEl: null,
+    };
+  }
+
+  _buildAgentVisuals(agent) {
+    if (agent.group) this.scene.remove(agent.group);
+    const np = this._createVoxelPerson(agent.appearance);
+    agent.group = np.group;
+    agent.parts = np.parts;
+    agent.pos.y = this.getWalkableY(agent.pos.x, agent.pos.z, 20);
+    agent.group.position.copy(agent.pos);
+    agent.group.rotation.y = agent.yaw;
+    this.scene.add(agent.group);
+
+    if (!agent.tagEl) {
+      agent.tagEl = document.createElement('div');
+      agent.tagEl.className = 'avatar-tag';
+      this.overlayEl.appendChild(agent.tagEl);
+    }
+    agent.tagEl.textContent = agent.name;
+    agent.tagEl.style.borderColor = agent.badgeColor;
+    agent.tagEl.style.boxShadow = `0 0 8px ${agent.badgeColor}44`;
+
+    if (!agent.bubbleEl) {
+      agent.bubbleEl = document.createElement('div');
+      agent.bubbleEl.className = 'speech-bubble ai-bubble hidden';
+      agent.bubbleEl.style.borderBottom = `2px solid ${agent.badgeColor}`;
+      this.overlayEl.appendChild(agent.bubbleEl);
+    }
+  }
+
+  addOrUpdateAgent(info = {}) {
+    const id = String(info.id || 'nova').toLowerCase();
+    let agent = this.agents.get(id);
+    if (!agent) {
+      agent = this._makeAgentObj({
+        id,
+        name: info.name || id,
+        badge_color: info.badge_color || '#10b981',
+        appearance: info.appearance || {},
+        x: info.x ?? (this.human.pos.x + 2.2),
+        z: info.z ?? (this.human.pos.z + 1.2),
+      });
+      this.agents.set(id, agent);
+      this._buildAgentVisuals(agent);
+    } else {
+      if (info.name) {
+        agent.name = info.name;
+        if (agent.tagEl) agent.tagEl.textContent = info.name;
+      }
+      if (info.badge_color) {
+        agent.badgeColor = info.badge_color;
+        if (agent.tagEl) agent.tagEl.style.borderColor = info.badge_color;
+        if (agent.bubbleEl) agent.bubbleEl.style.borderBottom = `2px solid ${info.badge_color}`;
+      }
+      if (info.appearance && typeof info.appearance === 'object') {
+        Object.assign(agent.appearance, info.appearance);
+        this._buildAgentVisuals(agent);
+      }
+    }
+    return agent;
+  }
+
+  removeAgent(id) {
+    if (id === 'nova') return false;
+    const agent = this.agents.get(id);
+    if (!agent) return false;
+    if (agent.group) this.scene.remove(agent.group);
+    if (agent.tagEl) agent.tagEl.remove();
+    if (agent.bubbleEl) agent.bubbleEl.remove();
+    this.agents.delete(id);
+    return true;
+  }
+
+  getAgent(id = 'nova') {
+    return this.agents.get(id) || this.agents.get('nova');
+  }
+
+  getAgentList() {
+    return Array.from(this.agents.values()).map((a) => ({
+      id: a.id,
+      name: a.name,
+      badge_color: a.badgeColor,
+      x: Number(a.pos.x.toFixed(1)),
+      y: Number(a.pos.y.toFixed(1)),
+      z: Number(a.pos.z.toFixed(1)),
+      activity: a.activity,
+      following: a.following,
+      build_queue: a.buildQueue.length,
+    }));
+  }
+
   _buildAvatars() {
     const hp = this._createVoxelPerson({
       shirt: 0xd96643, pants: 0x334155, skin: 0xf2c29b, hair: 0x2f2520, eyeCol: 0x1e293b, accessory: 'scarf',
@@ -827,31 +943,16 @@ export class WorldEngine {
     this.human.group.position.copy(this.human.pos);
     this.scene.add(this.human.group);
 
-    const np = this._createVoxelPerson({
-      shirt: 0x1e2430, pants: 0x2d3748, skin: 0xf3c6a0, hair: 0x1d1a1a, eyeCol: 0x1c1917, accessory: 'handsome',
-    });
-    this.ai.group = np.group;
-    this.ai.parts = np.parts;
-    this.ai.pos.set(-0.2, 2.5, 1.8);
-    this.ai.group.position.copy(this.ai.pos);
-    this.scene.add(this.ai.group);
+    for (const agent of this.agents.values()) {
+      this._buildAgentVisuals(agent);
+    }
   }
 
-  aiSetAppearance(opts = {}) {
-    if (this.ai.group) this.scene.remove(this.ai.group);
-    const np = this._createVoxelPerson({
-      shirt: opts.shirt ?? 0x1e2430,
-      pants: opts.pants ?? 0x2d3748,
-      skin: opts.skin ?? 0xf3c6a0,
-      hair: opts.hair ?? 0x1d1a1a,
-      eyeCol: opts.eyeCol ?? 0x1c1917,
-      accessory: opts.accessory ?? 'handsome',
-    });
-    this.ai.group = np.group;
-    this.ai.parts = np.parts;
-    this.ai.group.position.copy(this.ai.pos);
-    this.ai.group.rotation.y = this.ai.yaw;
-    this.scene.add(this.ai.group);
+  aiSetAppearance(opts = {}, agentId = 'nova') {
+    const agent = this.getAgent(agentId);
+    if (!agent) return;
+    Object.assign(agent.appearance, opts);
+    this._buildAgentVisuals(agent);
   }
 
   _buildTargetWireframe() {
@@ -862,15 +963,6 @@ export class WorldEngine {
   }
 
   _buildOverlays() {
-    this.ai.tagEl = document.createElement('div');
-    this.ai.tagEl.className = 'avatar-tag';
-    this.ai.tagEl.textContent = this.aiName;
-    this.overlayEl.appendChild(this.ai.tagEl);
-
-    this.ai.bubbleEl = document.createElement('div');
-    this.ai.bubbleEl.className = 'speech-bubble ai-bubble hidden';
-    this.overlayEl.appendChild(this.ai.bubbleEl);
-
     this.human.bubbleEl = document.createElement('div');
     this.human.bubbleEl.className = 'speech-bubble human-bubble hidden';
     this.overlayEl.appendChild(this.human.bubbleEl);
@@ -879,7 +971,11 @@ export class WorldEngine {
   setNames({ aiName, humanName }) {
     if (aiName) {
       this.aiName = aiName;
-      this.ai.tagEl.textContent = aiName;
+      const nova = this.agents.get('nova');
+      if (nova) {
+        nova.name = aiName;
+        if (nova.tagEl) nova.tagEl.textContent = aiName;
+      }
     }
     if (humanName) this.humanName = humanName;
   }
@@ -1099,11 +1195,13 @@ export class WorldEngine {
     if (this.lanternCoreMat) this.lanternCoreMat.emissiveIntensity = 0.8 + lamp * 0.9;
   }
 
-  // --- Embodied AI Actions ---
-  aiSay(text, duration = 5.5) {
-    this.ai.bubbleEl.textContent = String(text);
-    this.ai.bubbleEl.classList.remove('hidden');
-    this.ai.bubbleTimer = duration;
+  // --- Embodied Multi-Agent AI Actions ---
+  aiSay(text, duration = 5.5, agentId = 'nova') {
+    const a = this.getAgent(agentId);
+    if (!a || !a.bubbleEl) return;
+    a.bubbleEl.textContent = String(text);
+    a.bubbleEl.classList.remove('hidden');
+    a.bubbleTimer = duration;
   }
 
   humanSay(text, duration = 4.5) {
@@ -1112,40 +1210,47 @@ export class WorldEngine {
     this.human.bubbleTimer = duration;
   }
 
-  aiWalkTo(x, z, speed = 3.7) {
-    this.ai.target = { x: clamp(x, WORLD_MIN + 2, WORLD_MAX - 2), z: clamp(z, WORLD_MIN + 2, WORLD_MAX - 2) };
-    this.ai.speed = clamp(speed, 1.0, 8.0);
-    this.ai.activity = 'walking';
+  aiWalkTo(x, z, speed = 3.8, agentId = 'nova') {
+    const a = this.getAgent(agentId);
+    if (!a) return;
+    a.target = { x: clamp(x, WORLD_MIN + 2, WORLD_MAX - 2), z: clamp(z, WORLD_MIN + 2, WORLD_MAX - 2) };
+    a.speed = clamp(speed, 1.0, 8.0);
+    a.activity = 'walking';
   }
 
-  aiLookAt(x, z) {
-    this.ai.yaw = Math.atan2(x - this.ai.pos.x, z - this.ai.pos.z);
+  aiLookAt(x, z, agentId = 'nova') {
+    const a = this.getAgent(agentId);
+    if (a) a.yaw = Math.atan2(x - a.pos.x, z - a.pos.z);
   }
 
-  aiLookAtHuman() {
-    this.aiLookAt(this.human.pos.x, this.human.pos.z);
+  aiLookAtHuman(agentId = 'nova') {
+    this.aiLookAt(this.human.pos.x, this.human.pos.z, agentId);
   }
 
-  aiJump() {
-    if (this.ai.onGround) {
-      this.ai.velY = 8.0;
-      this.ai.onGround = false;
+  aiJump(agentId = 'nova') {
+    const a = this.getAgent(agentId);
+    if (a && a.onGround) {
+      a.velY = 8.4;
+      a.onGround = false;
     }
   }
 
-  aiWave() {
-    this.ai.waveTimer = 2.0;
+  aiWave(agentId = 'nova') {
+    const a = this.getAgent(agentId);
+    if (a) a.waveTimer = 2.0;
   }
 
-  aiFollowHuman(flag) {
-    this.ai.following = Boolean(flag);
+  aiFollowHuman(flag, agentId = 'nova') {
+    const a = this.getAgent(agentId);
+    if (a) a.following = Boolean(flag);
   }
 
-  aiQueueBlock(op, x, y, z, type = 'planks') {
-    this.ai.buildQueue.push({ op, x: Math.round(x), y: Math.round(y), z: Math.round(z), type });
+  aiQueueBlock(op, x, y, z, type = 'planks', agentId = 'nova') {
+    const a = this.getAgent(agentId);
+    if (a) a.buildQueue.push({ op, x: Math.round(x), y: Math.round(y), z: Math.round(z), type });
   }
 
-  aiQueueBox(x1, y1, z1, x2, y2, z2, type = 'planks', hollow = false) {
+  aiQueueBox(x1, y1, z1, x2, y2, z2, type = 'planks', hollow = false, agentId = 'nova') {
     const ax = Math.min(x1, x2); const bx = Math.max(x1, x2);
     const ay = Math.min(y1, y2); const by = Math.max(y1, y2);
     const az = Math.min(z1, z2); const bz = Math.max(z1, z2);
@@ -1153,21 +1258,24 @@ export class WorldEngine {
       for (let x = ax; x <= bx; x++) {
         for (let z = az; z <= bz; z++) {
           if (hollow && x > ax && x < bx && y > ay && y < by && z > az && z < bz) continue;
-          this.aiQueueBlock('place', x, y, z, type);
+          this.aiQueueBlock('place', x, y, z, type, agentId);
         }
       }
     }
   }
 
-  aiClearBuildQueue() {
-    this.ai.buildQueue = [];
-    this.ai.stuckTimer = 0;
+  aiClearBuildQueue(agentId = 'nova') {
+    const a = this.getAgent(agentId);
+    if (a) {
+      a.buildQueue = [];
+      a.stuckTimer = 0;
+    }
   }
 
-  _execBuildJob(job) {
-    this.ai.buildQueue.shift();
-    this.ai.swingTimer = 0.22;
-    this.aiLookAt(job.x, job.z);
+  _execBuildJob(agent, job) {
+    agent.buildQueue.shift();
+    agent.swingTimer = 0.22;
+    this.aiLookAt(job.x, job.z, agent.id);
     if (job.op === 'break') {
       this.setBlock(job.x, job.y, job.z, null);
       this.sound?.popRemove();
@@ -1175,7 +1283,7 @@ export class WorldEngine {
       this.setBlock(job.x, job.y, job.z, job.type);
       this.sound?.popPlace();
     }
-    this.ai.buildCooldown = 0.1;
+    agent.buildCooldown = 0.1;
   }
 
   // --- Save / Load Compact World Deltas ---
@@ -1185,11 +1293,14 @@ export class WorldEngine {
       const [xs, ys, zs] = k.split(',');
       edits.push([Number(xs), Number(ys), Number(zs), type]);
     }
+    const agentsPos = {};
+    for (const [id, a] of this.agents.entries()) agentsPos[id] = { x: a.pos.x, y: a.pos.y, z: a.pos.z };
     return {
       timeOfDay: this.timeOfDay,
       edits,
       human: { x: this.human.pos.x, y: this.human.pos.y, z: this.human.pos.z, yaw: this.human.yaw },
-      ai: { x: this.ai.pos.x, y: this.ai.pos.y, z: this.ai.pos.z },
+      ai: agentsPos.nova || { x: -0.2, y: 2.5, z: 1.8 },
+      agents: agentsPos,
     };
   }
 
@@ -1206,28 +1317,36 @@ export class WorldEngine {
       this.human.pos.set(hx, this.getWalkableY(hx, hz, 20), hz);
       if (typeof state.human.yaw === 'number') this.human.yaw = state.human.yaw;
     }
-    if (state.ai) {
+    if (state.ai && this.agents.has('nova')) {
       const ax = clamp(state.ai.x ?? -0.2, WORLD_MIN + 2, WORLD_MAX - 2);
       const az = clamp(state.ai.z ?? 1.8, WORLD_MIN + 2, WORLD_MAX - 2);
-      this.ai.pos.set(ax, this.getWalkableY(ax, az, 20), az);
+      this.agents.get('nova').pos.set(ax, this.getWalkableY(ax, az, 20), az);
+    }
+    if (state.agents && typeof state.agents === 'object') {
+      for (const [id, p] of Object.entries(state.agents)) {
+        const a = this.agents.get(id);
+        if (a && p) {
+          const ax = clamp(p.x ?? 0, WORLD_MIN + 2, WORLD_MAX - 2);
+          const az = clamp(p.z ?? 2, WORLD_MIN + 2, WORLD_MAX - 2);
+          a.pos.set(ax, this.getWalkableY(ax, az, 20), az);
+        }
+      }
     }
   }
 
   getTelemetry() {
+    const agentsMap = {};
+    for (const a of this.getAgentList()) agentsMap[a.id] = a;
+    const nova = agentsMap.nova || { x: 0, y: 2.5, z: 0, activity: 'idle', following: false, build_queue: 0 };
     return {
       human: {
         x: Number(this.human.pos.x.toFixed(1)),
         y: Number(this.human.pos.y.toFixed(1)),
         z: Number(this.human.pos.z.toFixed(1)),
       },
-      ai: {
-        x: Number(this.ai.pos.x.toFixed(1)),
-        y: Number(this.ai.pos.y.toFixed(1)),
-        z: Number(this.ai.pos.z.toFixed(1)),
-        activity: this.ai.activity,
-        following: this.ai.following,
-        build_queue: this.ai.buildQueue.length,
-      },
+      ai: nova,
+      agents: agentsMap,
+      agent_count: this.agents.size,
       edits_count: this.edits.size,
       time_of_day: Number(this.timeOfDay.toFixed(2)),
       places: {
@@ -1346,170 +1465,168 @@ export class WorldEngine {
   }
 
   _updateAI(dt) {
+    for (const a of this.agents.values()) {
+      this._updateSingleAgent(a, dt);
+    }
+  }
+
+  _updateSingleAgent(a, dt) {
     // 1. Process embodied build queue (walk near, look at block, swing arm, place/break!)
-    if (this.ai.buildQueue.length > 0) {
-      const job = this.ai.buildQueue[0];
-      const dist = Math.hypot(job.x - this.ai.pos.x, job.z - this.ai.pos.z);
+    if (a.buildQueue.length > 0) {
+      const job = a.buildQueue[0];
+      const dist = Math.hypot(job.x - a.pos.x, job.z - a.pos.z);
       if (dist > 6.5) {
-        this.ai.target = { x: job.x + (this.ai.pos.x > job.x ? 2.5 : -2.5), z: job.z + (this.ai.pos.z > job.z ? 2.5 : -2.5) };
-        this.ai.activity = 'walking_to_build';
-        // Stuck-wall guard: if builder can't move closer for ~1.2s, extend creative build reach so AI never soft-locks!
-        this.ai.stuckTimer = (this.ai.stuckTimer || 0) + dt;
-        if (this.ai.stuckTimer > 1.2) {
-          this.ai.target = null;
-          this.ai.stuckTimer = 0;
-          this._execBuildJob(job);
+        a.target = { x: job.x + (a.pos.x > job.x ? 2.5 : -2.5), z: job.z + (a.pos.z > job.z ? 2.5 : -2.5) };
+        a.activity = 'walking_to_build';
+        a.stuckTimer = (a.stuckTimer || 0) + dt;
+        if (a.stuckTimer > 1.2) {
+          a.target = null;
+          a.stuckTimer = 0;
+          this._execBuildJob(a, job);
         }
       } else {
-        this.ai.target = null;
-        this.ai.stuckTimer = 0;
-        this.ai.activity = 'building';
-        this.aiLookAt(job.x, job.z);
-        this.ai.buildCooldown -= dt;
-        if (this.ai.buildCooldown <= 0) {
-          this._execBuildJob(job);
-        }
+        a.target = null;
+        a.stuckTimer = 0;
+        a.activity = 'building';
+        this.aiLookAt(job.x, job.z, a.id);
+        a.buildCooldown -= dt;
+        if (a.buildCooldown <= 0) this._execBuildJob(a, job);
       }
-    } else if (this.ai.following) {
-      const dist = Math.hypot(this.human.pos.x - this.ai.pos.x, this.human.pos.z - this.ai.pos.z);
-      if (dist > 3.4) {
-        this.ai.target = { x: this.human.pos.x, z: this.human.pos.z };
-        this.ai.activity = 'following';
+    } else if (a.following) {
+      const dist = Math.hypot(this.human.pos.x - a.pos.x, this.human.pos.z - a.pos.z);
+      if (dist > 3.2) {
+        a.target = { x: this.human.pos.x, z: this.human.pos.z };
+        a.activity = 'following';
       } else {
-        this.ai.target = null;
-        this.aiLookAtHuman();
-        this.ai.activity = 'beside_you';
+        a.target = null;
+        this.aiLookAtHuman(a.id);
+        a.activity = 'beside_you';
       }
-    } else if (!this.ai.target) {
-      // Gentle natural strolling around the village!
-      this.ai.wanderCooldown -= dt;
-      if (this.ai.wanderCooldown <= 0) {
-        this.ai.wanderCooldown = 4.5 + Math.random() * 5.0;
+    } else if (!a.target) {
+      a.wanderCooldown -= dt;
+      if (a.wanderCooldown <= 0) {
+        a.wanderCooldown = 4.5 + Math.random() * 5.0;
         if (Math.random() < 0.7) {
           const spots = [
-            { x: 2.5, z: 3.5 },
-            { x: 0.2, z: 1.0 },
-            { x: 6.5, z: 1.0 },
-            { x: -1.5, z: 5.5 },
-            { x: -2.0, z: -1.0 },
+            { x: 2.5, z: 3.5 }, { x: 0.2, z: 1.0 }, { x: 6.5, z: 1.0 },
+            { x: -1.5, z: 5.5 }, { x: -2.0, z: -1.0 },
           ];
           const pick = spots[Math.floor(Math.random() * spots.length)];
-          this.ai.target = { x: pick.x + (Math.random() - 0.5) * 2.2, z: pick.z + (Math.random() - 0.5) * 2.2 };
-          this.ai.activity = 'strolling';
+          a.target = { x: pick.x + (Math.random() - 0.5) * 2.4, z: pick.z + (Math.random() - 0.5) * 2.4 };
+          a.activity = 'strolling';
         } else {
-          this.ai.activity = 'idle';
+          a.activity = 'idle';
         }
       }
     }
 
     let moving = false;
-    if (this.ai.target) {
-      const dx = this.ai.target.x - this.ai.pos.x;
-      const dz = this.ai.target.z - this.ai.pos.z;
+    if (a.target) {
+      const dx = a.target.x - a.pos.x;
+      const dz = a.target.z - a.pos.z;
       const dist = Math.hypot(dx, dz);
       if (dist > 0.35) {
         const baseAngle = Math.atan2(dx, dz);
-        const step = this.ai.speed * dt;
-        // Smart fan steering: dodge walls, rivers, and deep pits instead of blindly walking in!
+        const step = a.speed * dt;
         const offsets = [0, 0.65, -0.65, 1.3, -1.3, 1.95, -1.95];
         let moved = false;
-        const inPit = this.ai.pos.y < 1.9;
+        const inPit = a.pos.y < 1.9;
         for (const off of offsets) {
           const ang = baseAngle + off;
-          const nx = this.ai.pos.x + Math.sin(ang) * step;
-          const nz = this.ai.pos.z + Math.cos(ang) * step;
-          const lookX = this.ai.pos.x + Math.sin(ang) * 0.72;
-          const lookZ = this.ai.pos.z + Math.cos(ang) * 0.72;
-          if (!this._canWalkTo(nx, nz, this.ai.pos.y)) continue;
-          const aheadY = this.getWalkableY(lookX, lookZ, this.ai.pos.y + 0.9);
+          const nx = a.pos.x + Math.sin(ang) * step;
+          const nz = a.pos.z + Math.cos(ang) * step;
+          const lookX = a.pos.x + Math.sin(ang) * 0.72;
+          const lookZ = a.pos.z + Math.cos(ang) * 0.72;
+          if (!this._canWalkTo(nx, nz, a.pos.y)) continue;
+          const aheadY = this.getWalkableY(lookX, lookZ, a.pos.y + 0.9);
           const aheadIsWater = this.getBlock(lookX, 1, lookZ) === 'water';
-          // Avoid dropping into water or deep holes unless already inside one escaping!
-          if (!inPit && (aheadIsWater || aheadY < this.ai.pos.y - 1.5)) continue;
-          this.ai.pos.x = nx;
-          this.ai.pos.z = nz;
-          this.ai.yaw = ang;
-          // Auto-jump up 1-block ledges & climb right out of pits!
-          if (this.ai.onGround && aheadY > this.ai.pos.y + 0.35 && aheadY <= this.ai.pos.y + 1.35) {
-            this.ai.velY = 8.4;
-            this.ai.onGround = false;
+          if (!inPit && (aheadIsWater || aheadY < a.pos.y - 1.5)) continue;
+          a.pos.x = nx;
+          a.pos.z = nz;
+          a.yaw = ang;
+          if (a.onGround && aheadY > a.pos.y + 0.35 && aheadY <= a.pos.y + 1.35) {
+            a.velY = 8.4;
+            a.onGround = false;
           }
           moved = true;
           moving = true;
           break;
         }
-        // Stuck escape detector (for corners/pits when zombies arrive!)
-        if (!this.ai.lastCheckPos) this.ai.lastCheckPos = { x: this.ai.pos.x, z: this.ai.pos.z, t: 0 };
-        this.ai.lastCheckPos.t += dt;
-        if (this.ai.lastCheckPos.t > 0.7) {
-          const disp = Math.hypot(this.ai.pos.x - this.ai.lastCheckPos.x, this.ai.pos.z - this.ai.lastCheckPos.z);
-          this.ai.lastCheckPos = { x: this.ai.pos.x, z: this.ai.pos.z, t: 0 };
-          if ((disp < 0.3 || !moved) && this.ai.onGround) {
-            this.ai.velY = 8.6;
-            this.ai.onGround = false;
+        if (!a.lastCheckPos) a.lastCheckPos = { x: a.pos.x, z: a.pos.z, t: 0 };
+        a.lastCheckPos.t += dt;
+        if (a.lastCheckPos.t > 0.7) {
+          const disp = Math.hypot(a.pos.x - a.lastCheckPos.x, a.pos.z - a.lastCheckPos.z);
+          a.lastCheckPos = { x: a.pos.x, z: a.pos.z, t: 0 };
+          if ((disp < 0.3 || !moved) && a.onGround) {
+            a.velY = 8.6;
+            a.onGround = false;
             const sideAng = baseAngle + (Math.random() > 0.5 ? 1.57 : -1.57);
-            const sx = this.ai.pos.x + Math.sin(sideAng) * 0.45;
-            const sz = this.ai.pos.z + Math.cos(sideAng) * 0.45;
-            if (this._canWalkTo(sx, sz, this.ai.pos.y)) {
-              this.ai.pos.x = sx;
-              this.ai.pos.z = sz;
-            }
+            const sx = a.pos.x + Math.sin(sideAng) * 0.45;
+            const sz = a.pos.z + Math.cos(sideAng) * 0.45;
+            if (this._canWalkTo(sx, sz, a.pos.y)) { a.pos.x = sx; a.pos.z = sz; }
           }
         }
-        // Never remain passively stuck inside a pit even when target is near edge
-        if (inPit && this.ai.onGround) {
-          this.ai.velY = 8.4;
-          this.ai.onGround = false;
-        }
+        if (inPit && a.onGround) { a.velY = 8.4; a.onGround = false; }
       } else {
-        this.ai.target = null;
-        if (this.ai.buildQueue.length === 0) this.ai.activity = 'idle';
+        a.target = null;
+        if (a.buildQueue.length === 0) a.activity = 'idle';
       }
     }
 
-    const groundY = this.getWalkableY(this.ai.pos.x, this.ai.pos.z, this.ai.pos.y);
-    if (!this.ai.onGround || this.ai.pos.y > groundY + 0.08) {
-      this.ai.velY -= 22.0 * dt;
-      this.ai.pos.y += this.ai.velY * dt;
-      if (this.ai.pos.y <= groundY) {
-        this.ai.pos.y = groundY;
-        this.ai.velY = 0;
-        this.ai.onGround = true;
+    // Gentle agent-to-agent personal space separation so two AIs never clip into each other
+    for (const other of this.agents.values()) {
+      if (other.id === a.id) continue;
+      const sx = a.pos.x - other.pos.x;
+      const sz = a.pos.z - other.pos.z;
+      const sd = Math.hypot(sx, sz);
+      if (sd > 0.001 && sd < 1.15) {
+        const push = (1.15 - sd) * 2.2 * dt;
+        const px = a.pos.x + (sx / sd) * push;
+        const pz = a.pos.z + (sz / sd) * push;
+        if (this._canWalkTo(px, pz, a.pos.y)) { a.pos.x = px; a.pos.z = pz; }
       }
+    }
+
+    const groundY = this.getWalkableY(a.pos.x, a.pos.z, a.pos.y);
+    if (!a.onGround || a.pos.y > groundY + 0.08) {
+      a.velY -= 22.0 * dt;
+      a.pos.y += a.velY * dt;
+      if (a.pos.y <= groundY) { a.pos.y = groundY; a.velY = 0; a.onGround = true; }
     } else {
-      this.ai.pos.y = lerp(this.ai.pos.y, groundY, Math.min(1, dt * 14));
-      this.ai.onGround = true;
+      a.pos.y = lerp(a.pos.y, groundY, Math.min(1, dt * 14));
+      a.onGround = true;
     }
 
-    const p = this.ai.parts;
+    const p = a.parts;
     if (moving) {
-      this.ai.walkPhase += dt * 9.5;
-      const sw = Math.sin(this.ai.walkPhase) * 0.52;
+      a.walkPhase += dt * 9.5;
+      const sw = Math.sin(a.walkPhase) * 0.52;
       p.leftLeg.rotation.x = -sw; p.rightLeg.rotation.x = sw;
       p.leftArm.rotation.x = sw;
-      if (this.ai.swingTimer <= 0 && this.ai.waveTimer <= 0) p.rightArm.rotation.x = -sw;
+      if (a.swingTimer <= 0 && a.waveTimer <= 0) p.rightArm.rotation.x = -sw;
     } else {
       p.leftLeg.rotation.x *= 0.84; p.rightLeg.rotation.x *= 0.84;
       p.leftArm.rotation.x *= 0.84;
-      if (this.ai.swingTimer <= 0 && this.ai.waveTimer <= 0) p.rightArm.rotation.x *= 0.84;
+      if (a.swingTimer <= 0 && a.waveTimer <= 0) p.rightArm.rotation.x *= 0.84;
     }
 
-    if (this.ai.swingTimer > 0) {
-      this.ai.swingTimer -= dt;
-      p.rightArm.rotation.x = -1.05 - Math.sin(this.ai.swingTimer * 24) * 0.65;
-    } else if (this.ai.waveTimer > 0) {
-      this.ai.waveTimer -= dt;
+    if (a.swingTimer > 0) {
+      a.swingTimer -= dt;
+      p.rightArm.rotation.x = -1.05 - Math.sin(a.swingTimer * 24) * 0.65;
+    } else if (a.waveTimer > 0) {
+      a.waveTimer -= dt;
       p.rightArm.rotation.x = -2.4;
       p.rightArm.rotation.z = Math.sin(this.elapsed * 14) * 0.3;
     } else {
       p.rightArm.rotation.z *= 0.8;
     }
 
-    this.ai.group.position.copy(this.ai.pos);
-    this.ai.group.rotation.y = this.ai.yaw;
+    a.group.position.copy(a.pos);
+    a.group.rotation.y = a.yaw;
 
-    if (this.ai.bubbleTimer > 0) {
-      this.ai.bubbleTimer -= dt;
-      if (this.ai.bubbleTimer <= 0) this.ai.bubbleEl.classList.add('hidden');
+    if (a.bubbleTimer > 0) {
+      a.bubbleTimer -= dt;
+      if (a.bubbleTimer <= 0) a.bubbleEl.classList.add('hidden');
     }
   }
 
@@ -1564,16 +1681,20 @@ export class WorldEngine {
   }
 
   _projectOverlays() {
-    const tp = this._project(new THREE.Vector3(this.ai.pos.x, this.ai.pos.y + 2.15, this.ai.pos.z));
-    if (tp) {
-      this.ai.tagEl.style.display = 'block';
-      this.ai.tagEl.style.transform = `translate(${tp.x}px, ${tp.y}px) translate(-50%, -100%)`;
-    } else {
-      this.ai.tagEl.style.display = 'none';
-    }
-    if (this.ai.bubbleTimer > 0) {
-      const bp = this._project(new THREE.Vector3(this.ai.pos.x, this.ai.pos.y + 2.6, this.ai.pos.z));
-      if (bp) this.ai.bubbleEl.style.transform = `translate(${bp.x}px, ${bp.y}px) translate(-50%, -100%)`;
+    for (const a of this.agents.values()) {
+      if (a.tagEl) {
+        const tp = this._project(new THREE.Vector3(a.pos.x, a.pos.y + 2.15, a.pos.z));
+        if (tp) {
+          a.tagEl.style.display = 'block';
+          a.tagEl.style.transform = `translate(${tp.x}px, ${tp.y}px) translate(-50%, -100%)`;
+        } else {
+          a.tagEl.style.display = 'none';
+        }
+      }
+      if (a.bubbleEl && a.bubbleTimer > 0) {
+        const bp = this._project(new THREE.Vector3(a.pos.x, a.pos.y + 2.6, a.pos.z));
+        if (bp) a.bubbleEl.style.transform = `translate(${bp.x}px, ${bp.y}px) translate(-50%, -100%)`;
+      }
     }
     if (this.human.bubbleTimer > 0 && this.cameraMode !== 'firstperson') {
       const hp = this._project(new THREE.Vector3(this.human.pos.x, this.human.pos.y + 2.35, this.human.pos.z));

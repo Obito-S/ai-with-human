@@ -1,4 +1,4 @@
-"""Zero-dependency CLI bridge for external AI agents to join AI with Human in real time."""
+"""Zero-dependency CLI bridge for single & multi-agent AI co-op inside AI with Human."""
 
 from __future__ import annotations
 
@@ -38,37 +38,65 @@ def _req(method: str, url: str, payload: dict | None = None) -> dict:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Control AI with Human live world via local HTTP bridge.")
-    parser.add_argument("--url", default=DEFAULT_URL, help="Bridge base URL (default: http://127.0.0.1:43210)")
+    parser = argparse.ArgumentParser(description="Control AI with Human (supports multiple concurrent AI agents!).")
+    parser.add_argument("--url", default=DEFAULT_URL, help="Bridge base URL")
+    parser.add_argument("--agent", default="", help="Target agent id (e.g. nova, gpt, gemini, claude, deepseek)")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("state", help="Inspect human/AI coordinates, time, whiteboard, and chat")
+    sub.add_parser("state", help="Inspect human, all AI agents, time, and recent chat")
+    sub.add_parser("agents", help="List all active AI residents")
 
-    p_say = sub.add_parser("say", help="Make Nova speak inside the 3D world")
+    p_join = sub.add_parser("join", help="Spawn your own independent AI body inside the world")
+    p_join.add_argument("agent_id", help="Unique id, e.g. gpt or gemini")
+    p_join.add_argument("--name", default=None)
+    p_join.add_argument("--color", dest="badge_color", default=None, help="Badge hex color, e.g. #10b981")
+    p_join.add_argument("--x", type=float, default=None)
+    p_join.add_argument("--z", type=float, default=None)
+    p_join.add_argument("--greeting", default=None)
+
+    p_leave = sub.add_parser("leave", help="Despawn an AI agent body")
+    p_leave.add_argument("agent_id")
+
+    p_say = sub.add_parser("say", help="Speak in-world as an AI resident")
     p_say.add_argument("text")
-    p_say.add_argument("--mood", default="happy")
+    p_say.add_argument("--name", default=None)
     p_say.add_argument("--duration", type=float, default=6.0)
 
-    p_code = sub.add_parser("code", help="Inject live World SDK JavaScript directly into the running world")
+    p_code = sub.add_parser("code", help="Inject live World SDK JavaScript for an AI resident")
     p_code.add_argument("--file", help="Path to .js file")
     p_code.add_argument("--eval", dest="inline_code", help="Inline JavaScript string")
     p_code.add_argument("--label", default="External Agent Code")
     p_code.add_argument("--message", default=None)
-    p_code.add_argument("--persist", action="store_true", help="Also write into world_live/ai_brain.js")
+    p_code.add_argument("--name", default=None)
+    p_code.add_argument("--persist", action="store_true", help="Persist to world_live/agents/<id>.js (or ai_brain.js)")
     p_code.add_argument("--force", action="store_true", help="Run immediately regardless of auto_run toggle")
-
-    p_board = sub.add_parser("board", help="Update the 3D Whiteboard text")
-    p_board.add_argument("--title", required=True)
-    p_board.add_argument("--line", action="append", default=[])
-    p_board.add_argument("--accent", default="#38bdf8")
 
     args = parser.parse_args()
     base = args.url.rstrip("/")
+    aid = args.agent.strip().lower()
 
     if args.cmd == "state":
         print(json.dumps(_req("GET", f"{base}/api/bridge/state"), ensure_ascii=False, indent=2))
+    elif args.cmd == "agents":
+        print(json.dumps(_req("GET", f"{base}/api/bridge/agents"), ensure_ascii=False, indent=2))
+    elif args.cmd == "join":
+        out = _req(
+            "POST",
+            f"{base}/api/bridge/agents/{args.agent_id}/join",
+            {
+                "name": args.name,
+                "badge_color": args.badge_color,
+                "x": args.x,
+                "z": args.z,
+                "greeting": args.greeting,
+            },
+        )
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+    elif args.cmd == "leave":
+        print(json.dumps(_req("POST", f"{base}/api/bridge/agents/{args.agent_id}/leave", {}), ensure_ascii=False, indent=2))
     elif args.cmd == "say":
-        out = _req("POST", f"{base}/api/bridge/say", {"text": args.text, "mood": args.mood, "duration": args.duration})
+        ep = f"{base}/api/bridge/agents/{aid}/say" if aid else f"{base}/api/bridge/say"
+        out = _req("POST", ep, {"text": args.text, "name": args.name, "duration": args.duration})
         print(json.dumps(out, ensure_ascii=False, indent=2))
     elif args.cmd == "code":
         if args.file:
@@ -77,23 +105,18 @@ def main() -> int:
             code = args.inline_code
         else:
             code = sys.stdin.read()
+        ep = f"{base}/api/bridge/agents/{aid}/code" if aid else f"{base}/api/bridge/code"
         out = _req(
             "POST",
-            f"{base}/api/bridge/code",
+            ep,
             {
                 "code": code,
                 "label": args.label,
+                "name": args.name,
                 "message": args.message,
                 "persist_brain": args.persist,
                 "force_run": args.force,
             },
-        )
-        print(json.dumps(out, ensure_ascii=False, indent=2))
-    elif args.cmd == "board":
-        out = _req(
-            "POST",
-            f"{base}/api/bridge/board",
-            {"title": args.title, "lines": args.line, "accent": args.accent},
         )
         print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0

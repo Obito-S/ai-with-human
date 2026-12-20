@@ -6,7 +6,7 @@ import asyncio
 from pathlib import Path
 from typing import Awaitable, Callable, Dict, Optional
 
-from .config import MODULES_DIR, WORLD_LIVE_DIR
+from .config import APP_DIR, MODULES_DIR, WORLD_LIVE_DIR
 
 
 class LiveFileWatcher:
@@ -14,16 +14,23 @@ class LiveFileWatcher:
         self,
         on_brain_change: Callable[[str, str], Awaitable[None]],
         on_module_change: Callable[[str, str, str], Awaitable[None]],
-        interval: float = 0.75,
+        on_agent_brain_change: Optional[Callable[[str, str, str], Awaitable[None]]] = None,
+        on_app_change: Optional[Callable[[str], Awaitable[None]]] = None,
+        interval: float = 0.65,
     ) -> None:
         self.on_brain_change = on_brain_change
         self.on_module_change = on_module_change
+        self.on_agent_brain_change = on_agent_brain_change
+        self.on_app_change = on_app_change
         self.interval = interval
         self._task: Optional[asyncio.Task[None]] = None
         self._running = False
         self._brain_sig: Optional[tuple[float, int]] = None
         self._module_sigs: Dict[str, tuple[float, int]] = {}
+        self._agent_sigs: Dict[str, tuple[float, int]] = {}
+        self._app_sigs: Dict[str, tuple[float, int]] = {}
         self.brain_file: Path = WORLD_LIVE_DIR / "ai_brain.js"
+        self.agents_dir: Path = WORLD_LIVE_DIR / "agents"
 
     def _sig(self, path: Path) -> tuple[float, int]:
         st = path.stat()
@@ -35,6 +42,19 @@ class LiveFileWatcher:
         if MODULES_DIR.exists():
             for p in MODULES_DIR.glob("*.js"):
                 self._module_sigs[p.stem] = self._sig(p)
+        if self.agents_dir.exists():
+            for p in self.agents_dir.glob("*.js"):
+                self._agent_sigs[p.stem] = self._sig(p)
+        for p in self._iter_app_files():
+            self._app_sigs[str(p)] = self._sig(p)
+
+    def _iter_app_files(self) -> list[Path]:
+        out: list[Path] = []
+        if not APP_DIR.exists():
+            return out
+        for pat in ("*.html", "css/*.css", "js/*.js"):
+            out.extend(APP_DIR.glob(pat))
+        return out
 
     def start(self) -> None:
         if self._running:
@@ -77,6 +97,31 @@ class LiveFileWatcher:
                     for removed in list(self._module_sigs.keys()):
                         if removed not in seen:
                             del self._module_sigs[removed]
+
+                if self.agents_dir.exists() and self.on_agent_brain_change:
+                    seen_agents = set()
+                    for p in self.agents_dir.glob("*.js"):
+                        aid = p.stem
+                        seen_agents.add(aid)
+                        sig = self._sig(p)
+                        if self._agent_sigs.get(aid) != sig:
+                            self._agent_sigs[aid] = sig
+                            code = p.read_text(encoding="utf-8")
+                            await self.on_agent_brain_change(aid, code, str(p))
+                    for removed in list(self._agent_sigs.keys()):
+                        if removed not in seen_agents:
+                            del self._agent_sigs[removed]
+
+                if self.on_app_change:
+                    changed_file: Optional[str] = None
+                    for p in self._iter_app_files():
+                        key = str(p)
+                        sig = self._sig(p)
+                        if self._app_sigs.get(key) != sig:
+                            self._app_sigs[key] = sig
+                            changed_file = p.name
+                    if changed_file:
+                        await self.on_app_change(changed_file)
             except asyncio.CancelledError:
                 break
             except Exception:
