@@ -76,19 +76,37 @@ def start_uvicorn(host: str, port: int):
     return server, t
 
 
+def _bring_window_front(window_title: str) -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        user32 = ctypes.windll.user32
+        hwnd = user32.FindWindowW(None, window_title)
+        if hwnd:
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            user32.ShowWindow(hwnd, 5)  # SW_SHOW
+            user32.SetForegroundWindow(hwnd)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def apply_dark_titlebar(window_title: str) -> None:
-    """Apply Windows 11/10 dark immersive title bar when running via pywebview."""
+    """Force visible foreground + Windows 11/10 dark immersive title bar when running via pywebview."""
     if sys.platform != "win32":
         return
     try:
         user32 = ctypes.windll.user32
         dwmapi = ctypes.windll.dwmapi
-        for _ in range(25):
+        for _ in range(40):
             hwnd = user32.FindWindowW(None, window_title)
             if hwnd:
                 val = ctypes.c_int(1)
                 # DWMWA_USE_IMMERSIVE_DARK_MODE = 20
                 dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(val), ctypes.sizeof(val))
+                user32.ShowWindow(hwnd, 5)  # SW_SHOW (protects against inherited SW_HIDE from VBS!)
+                user32.SetForegroundWindow(hwnd)
                 break
             time.sleep(0.12)
     except Exception:
@@ -106,6 +124,10 @@ def main() -> int:
 
     url = f"http://{args.host}:{args.port}"
     server = None
+
+    if not args.server_only and not args.browser and is_port_in_use(args.host, args.port):
+        if _bring_window_front(APP_NAME):
+            return 0
 
     if not is_port_in_use(args.host, args.port):
         server, _ = start_uvicorn(args.host, args.port)
