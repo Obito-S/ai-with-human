@@ -222,25 +222,48 @@ export class WorldEngine {
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0007;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.035;
     this.scene.add(this.sunLight);
   }
 
   _buildHorizonSkirt() {
-    // Seamless endless valley floor + soft terraced Minecraft-style distant ridges fading into sky mist.
+    // 4 clean exterior skirt planes around [-38.5..37.5] (NEVER slicing through the playable river or dug pits!)
     const skirtMat = new THREE.MeshStandardMaterial({ color: 0x6ea15b, roughness: 0.98 });
-    const skirt = new THREE.Mesh(new THREE.PlaneGeometry(460, 460), skirtMat);
-    skirt.rotation.x = -Math.PI / 2;
-    skirt.position.y = 1.25;
-    skirt.receiveShadow = true;
-    this.scene.add(skirt);
+    const addWing = (w, d, x, z, y = 1.9) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), skirtMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, y, z);
+      m.receiveShadow = true;
+      this.scene.add(m);
+    };
+    const size = 380;
+    // West, East, North, South outer horizon wings flush with playable boundary
+    addWing(190, size, WORLD_MIN - 0.5 - 95, -0.5, 2.2);
+    addWing(190, size, WORLD_MAX + 0.5 + 95, -0.5, 2.2);
+    addWing(76, 190, -0.5, WORLD_MIN - 0.5 - 95, 2.2);
+    addWing(76, 190, -0.5, WORLD_MAX + 0.5 + 95, 2.2);
 
-    // Distant meandering blue river continuation into the mist
-    const riverMat = new THREE.MeshBasicMaterial({ color: 0x7ab8e8, transparent: true, opacity: 0.72 });
-    const farRiver = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 160), riverMat);
-    farRiver.rotation.x = -Math.PI / 2;
-    farRiver.position.set(11.5, 1.32, -88);
-    this.scene.add(farRiver);
+    // Solid bedrock sub-floor under playable area so zero bright sky cracks ever appear between blocks or dug pits
+    const bedrock = new THREE.Mesh(
+      new THREE.PlaneGeometry(78, 78),
+      new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 1.0 })
+    );
+    bedrock.rotation.x = -Math.PI / 2;
+    bedrock.position.set(-0.5, -0.51, -0.5);
+    this.scene.add(bedrock);
+
+    // Seamless outer river extensions aligned to exact river exit points
+    const riverMat = new THREE.MeshBasicMaterial({ color: 0x5aa0d8, transparent: true, opacity: 0.78 });
+    const northX = this._riverCenterX(WORLD_MIN);
+    const southX = this._riverCenterX(WORLD_MAX);
+    const farNorth = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 160), riverMat);
+    farNorth.rotation.x = -Math.PI / 2;
+    farNorth.position.set(northX, 2.24, WORLD_MIN - 0.5 - 80);
+    const farSouth = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 160), riverMat);
+    farSouth.rotation.x = -Math.PI / 2;
+    farSouth.position.set(southX, 2.24, WORLD_MAX + 0.5 + 80);
+    this.scene.add(farNorth, farSouth);
 
     const ridgeMat1 = new THREE.MeshStandardMaterial({ color: 0x6c9665, roughness: 0.98 });
     const ridgeMat2 = new THREE.MeshStandardMaterial({ color: 0x7ea186, roughness: 0.98 });
