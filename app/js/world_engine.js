@@ -1338,6 +1338,12 @@ export class WorldEngine {
         const vz = (dz / dist) * this.ai.speed * dt;
         if (this._canWalkTo(this.ai.pos.x + vx, this.ai.pos.z, this.ai.pos.y)) this.ai.pos.x += vx;
         if (this._canWalkTo(this.ai.pos.x, this.ai.pos.z + vz, this.ai.pos.y)) this.ai.pos.z += vz;
+        // Auto-jump up 1-block ledges when climbing toward a target or player!
+        const nextY = this.getWalkableY(this.ai.pos.x + vx * 2.5, this.ai.pos.z + vz * 2.5, this.ai.pos.y + 0.9);
+        if (this.ai.onGround && nextY > this.ai.pos.y + 0.45 && nextY <= this.ai.pos.y + 1.25) {
+          this.ai.velY = 8.0;
+          this.ai.onGround = false;
+        }
         this.ai.yaw = Math.atan2(dx, dz);
         moving = true;
       } else {
