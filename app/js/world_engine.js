@@ -671,6 +671,8 @@ export class WorldEngine {
     const ck = chunkKey(cx, cz);
     const prev = this.getBlock(rx, ry, rz);
     const finalType = (type === null || type === undefined) ? null : (this.materials[type] ? type : 'cobble');
+    // Skip redundant null-over-air writes to keep saves ultra-compact!
+    if (finalType === prev) return false;
 
     if (record) {
       this.edits.set(k, finalType);
@@ -1147,6 +1149,7 @@ export class WorldEngine {
       agents: agentsMap, agent_count: this.agents.size,
       loaded_chunks: this.chunks.size,
       edits_count: this.edits.size,
+      resources: this.living?.resources || { food: 0, materials: 0, science: 0 },
       time_of_day: Number(this.timeOfDay.toFixed(2)),
       places: { player_cabin: [-6, -4], nova_workshop: [-6, 6], village_square: [3, 5], river_bridge: [11, 1], xiaoshengxianzhuang: [26, -15] },
     };

@@ -310,7 +310,7 @@ async function boot() {
   bridge.connect();
   setInterval(() => {
     bridge.pushTelemetry(engine.getTelemetry());
-    ui.updateHUD(engine.timeOfDay, engine.human.pos, engine.agents.size);
+    ui.updateHUD(engine.timeOfDay, engine.human.pos, engine.agents.size, engine.living?.resources);
   }, 500);
 }
 
