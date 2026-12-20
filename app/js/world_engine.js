@@ -996,7 +996,7 @@ export class WorldEngine {
       if (this._isTyping()) return;
       const k = e.key.toLowerCase();
       this.keys.add(k);
-      if (k === 'v') {
+      if (k === 'h' && !e.repeat) {
         const next = this.cameraMode === 'thirdperson' ? 'firstperson' : 'thirdperson';
         this.setCameraMode(next);
         this.onEvent('camera_mode', next);
@@ -1004,7 +1004,7 @@ export class WorldEngine {
         this.human.velY = 8.4;
         this.human.onGround = false;
         this.sound?.jump();
-      } else if (k >= '1' && k <= '9') {
+      } else if (k >= '1' && k <= '9' && !e.repeat) {
         this.selectedHotbarIndex = Number(k) - 1;
         this.onEvent('hotbar', this.selectedHotbarIndex);
       }

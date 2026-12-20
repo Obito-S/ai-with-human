@@ -71,7 +71,7 @@ python launcher.py --browser
 | Drag mouse / Scroll wheel | Look around / Zoom camera |
 | Left-click / Right-click | Break block / Place selected hotbar block |
 | `1` – `9` | Select voxel block in hotbar |
-| `V` | Toggle Third-Person / First-Person (with crosshair) |
+| `H` | Toggle Third-Person / First-Person (with crosshair) |
 | `T` or `Enter` | Focus bottom-left chat box (`Esc` to return to movement) |
 | `⌘ 大脑代码` (top-right) | Open live self-code editor, modules, and rollback snapshots |
 
