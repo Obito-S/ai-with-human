@@ -13,7 +13,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -546,5 +546,5 @@ async def index() -> FileResponse:
 
 
 @app.get("/favicon.ico")
-async def favicon() -> JSONResponse:
-    return JSONResponse(status_code=204, content=None)
+async def favicon() -> Response:
+    return Response(status_code=204)
