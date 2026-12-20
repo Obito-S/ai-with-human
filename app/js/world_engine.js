@@ -1181,9 +1181,11 @@ export class WorldEngine {
   }
 
   _canWalkTo(x, z, footY) {
-    const r = 0.30;
-    const chestY = Math.round(footY + 1.0); const headY = Math.round(footY + 1.6);
-    const footBlockY = Math.round(footY + 0.25); const stepHeadY = Math.round(footY + 1.25);
+    const r = 0.28;
+    const chestY = Math.round(footY + 1.25); // y=4 when standing on y=2 (footY=2.5)
+    const headY = Math.round(footY + 1.7);
+    const footBlockY = Math.round(footY + 0.35);
+    const stepHeadY = Math.round(footY + 1.35);
     for (const [cx, cz] of [[x - r, z - r], [x + r, z - r], [x - r, z + r], [x + r, z + r]]) {
       if (this.isSolidAt(cx, chestY, cz) || this.isSolidAt(cx, headY, cz)) return false;
       if (this.isSolidAt(cx, footBlockY, cz) && this.isSolidAt(cx, stepHeadY, cz)) return false;
@@ -1207,9 +1209,11 @@ export class WorldEngine {
     let moving = false;
     if (Math.hypot(mx, mz) > 0.01) {
       const len = Math.hypot(mx, mz); mx /= len; mz /= len;
+      const curBlocked = !this._canWalkTo(this.human.pos.x, this.human.pos.z, this.human.pos.y);
       const nx = this.human.pos.x + mx * speed * dt; const nz = this.human.pos.z + mz * speed * dt;
-      if (this._canWalkTo(nx, this.human.pos.z, this.human.pos.y)) this.human.pos.x = nx;
-      if (this._canWalkTo(this.human.pos.x, nz, this.human.pos.y)) this.human.pos.z = nz;
+      // If currently overlapping a block edge/railing corner, allow free movement to escape immediately!
+      if (curBlocked || this._canWalkTo(nx, this.human.pos.z, this.human.pos.y)) this.human.pos.x = nx;
+      if (curBlocked || this._canWalkTo(this.human.pos.x, nz, this.human.pos.y)) this.human.pos.z = nz;
       if (this.cameraMode === 'thirdperson') this.human.yaw = Math.atan2(mx, mz);
       moving = true;
     }
