@@ -1554,6 +1554,8 @@ export class WorldEngine {
         const offsets = [0, 0.65, -0.65, 1.3, -1.3, 1.95, -1.95];
         let moved = false;
         const inPit = a.pos.y < 1.9;
+        const urgentMove = a.following || a.activity === 'walking' || a.activity === 'walking_to_build';
+        const onRoof = a.pos.y > 4.5 && a.activity !== 'strolling';
         for (const off of offsets) {
           const ang = baseAngle + off;
           const nx = a.pos.x + Math.sin(ang) * step;
@@ -1563,7 +1565,9 @@ export class WorldEngine {
           if (!this._canWalkTo(nx, nz, a.pos.y)) continue;
           const aheadY = this.getWalkableY(lookX, lookZ, a.pos.y + 0.9);
           const aheadIsWater = this.getBlock(lookX, 1, lookZ) === 'water';
-          if (!inPit && (aheadIsWater || aheadY < a.pos.y - 1.5)) continue;
+          // Only avoid water/drops during casual strolling — never freeze an AI on top of a roof or across a river!
+          if (!inPit && !urgentMove && (aheadIsWater || aheadY < a.pos.y - 1.5)) continue;
+          if (!inPit && !onRoof && a.activity === 'strolling' && aheadIsWater) continue;
           a.pos.x = nx;
           a.pos.z = nz;
           a.yaw = ang;
@@ -1574,6 +1578,17 @@ export class WorldEngine {
           moved = true;
           moving = true;
           break;
+        }
+        // If even fan steering is blocked (e.g. narrow ledge/roof lip), step straight toward target & drop/jump cleanly
+        if (!moved && urgentMove) {
+          const fx = a.pos.x + Math.sin(baseAngle) * step;
+          const fz = a.pos.z + Math.cos(baseAngle) * step;
+          if (this._canWalkTo(fx, fz, a.pos.y)) {
+            a.pos.x = fx;
+            a.pos.z = fz;
+            a.yaw = baseAngle;
+            moving = true;
+          }
         }
         if (!a.lastCheckPos) a.lastCheckPos = { x: a.pos.x, z: a.pos.z, t: 0 };
         a.lastCheckPos.t += dt;
